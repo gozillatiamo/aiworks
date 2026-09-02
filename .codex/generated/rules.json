@@ -94,7 +94,7 @@
       "scopes": [
         "agent-db/changelog/**"
       ],
-      "sha256": "d1ecd205daedcba03b0bc82dbfa33a6512f20285a0b1e48e59bb689bb6e78b9e",
+      "sha256": "43e8b921249af1fe33dd0000ee9ab0c51ece06c11c6025ccaf07f5016440c8ec",
       "source": "agent-db/.claude/rules/changelogs.md"
     },
     {
@@ -311,7 +311,7 @@
       "scopes": [
         "agent-webservice/src/errors/**"
       ],
-      "sha256": "07cee6758ca4b4d8f76386daeeb7fe32703e0dd4b54496137f444c59b854549d",
+      "sha256": "abda280d88d53c19dbffd8eeb3c18d2e366dfb9c7a033df32ef0d36ecec2e531",
       "source": "agent-webservice/.claude/rules/coding_standards/error.md"
     },
     {
@@ -461,6 +461,15 @@
     },
     {
       "scopes": [
+        "backoffice/messages/**",
+        "backoffice/src/i18n/**",
+        "backoffice/src/enums/**"
+      ],
+      "sha256": "579e609f4e51f29e5b1e320a6b59d3a2a4a6f977c8db1affc3d032d2397d5f32",
+      "source": "backoffice/.claude/rules/i18n.md"
+    },
+    {
+      "scopes": [
         "backoffice/**/*.stories.tsx"
       ],
       "sha256": "b7ca30209e62ec4cf82b508f6f420a910e3784957899324b3389f8e4c4f258e6",
@@ -592,7 +601,7 @@
       "scopes": [
         "game/src/**"
       ],
-      "sha256": "f4a3c873aecedab34e1114d6769758d2f16f6f9990827031ab7561f0382f39ca",
+      "sha256": "4061f4a9e2857b37f3d0006d36e069f4bfb9e6463261a32e042d1afe5c735867",
       "source": "game/.claude/rules/architecture.md"
     },
     {
@@ -619,7 +628,7 @@
     },
     {
       "scopes": [],
-      "sha256": "5a677af1b968dc9849c0572f3edfe982dc61842b1a3e61112d6899f44fb3e851",
+      "sha256": "4d787e35df99170afb954cec39cf84076e99b41b631d7c3990d6b0e6aa08dede",
       "source": "game/.claude/rules/data-stores.md"
     },
     {
@@ -716,12 +725,12 @@
         "bet-aggregator/src/player_wallet_enum.rs",
         "bet-aggregator/src/main.rs"
       ],
-      "sha256": "e3ab111fe84efc49658f7f704d44ef598e7767e89f3eda766e50eea183b7f26d",
+      "sha256": "820e5e405ad46abaa72008dc7bedf96be0acd1643bec00e43b3c97e33d45a615",
       "source": "bet-aggregator/.claude/rules/redis-model.md"
     },
     {
       "scopes": [],
-      "sha256": "1936460c2b61c8cc62c9179b06315e32be8c42a3d6268a80626cb6f707eee792",
+      "sha256": "20f455fbdd3f8c246a27ff7fe45d676326c5501d33ac84dab73bac819a3b19ce",
       "source": "campaign-sub/.claude/rules/architecture.md"
     },
     {
@@ -908,14 +917,14 @@
       "scopes": [
         "dev-script/get-amb-bet-detail/**"
       ],
-      "sha256": "db29c173e9c3351d78eb08a0dc8b05db3039795d3f1fd0df1d4bbba04156feb3",
+      "sha256": "613b977b57ae759bf167fa89884da0a8c3e2133deb7fb63c6bf3c50bccde3d2c",
       "source": "dev-script/.claude/rules/get-amb-bet-detail.md"
     },
     {
       "scopes": [
         "dev-script/pg-tshoot/**"
       ],
-      "sha256": "94c2aa92e1d99c4ea33e4ffa00f5ef01cde3d7aead8b40a6af17c969e88bd9c4",
+      "sha256": "288108c3baad7eb9799ff9a975deb9ed0b3cecc8f3ac6c71ea486ae94ed952ec",
       "source": "dev-script/.claude/rules/pg-tshoot.md"
     },
     {
