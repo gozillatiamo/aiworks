@@ -65,7 +65,7 @@
         "turnover-commission-batch/src/tests/**",
         "turnover-commission-batch/**/*_test.rs"
       ],
-      "sha256": "dabb3bc9446be9d8d3af4dbcfd8b648fd8fa2b005913b1ebb8b9e0d2c7932688",
+      "sha256": "796773191e48639c699dd8d5697ea41f377b55a0a952cf2c8b0ccc05bba0efdb",
       "source": "turnover-commission-batch/.claude/rules/coding_standards/tests.md"
     },
     {
@@ -551,7 +551,7 @@
         "commission-batch/tests/**",
         "commission-batch/**/*_test.rs"
       ],
-      "sha256": "37dbe0e80ab79b563c451b896e82e10dad55d3dd93919a5f8e95aeb5c7e19107",
+      "sha256": "85e098ba26beaf9e6626a65c83b446f7c79ebda74926ed1e607234bc984e860b",
       "source": "commission-batch/.claude/rules/coding_standards/tests.md"
     },
     {
@@ -616,7 +616,7 @@
         "game/src/tests/**",
         "game/**/*_test.rs"
       ],
-      "sha256": "dabb3bc9446be9d8d3af4dbcfd8b648fd8fa2b005913b1ebb8b9e0d2c7932688",
+      "sha256": "617bebdf78286fc3698e0d748fa118b209eed1e4c78a755bd3938018db0dfa80",
       "source": "game/.claude/rules/coding_standards/tests.md"
     },
     {
@@ -652,7 +652,7 @@
         "cashback-batch/src/tests/**",
         "cashback-batch/**/*_test.rs"
       ],
-      "sha256": "dabb3bc9446be9d8d3af4dbcfd8b648fd8fa2b005913b1ebb8b9e0d2c7932688",
+      "sha256": "d3820deb6f6d853f555129a87ad90633d476659264a83386957034eacdb0b6b7",
       "source": "cashback-batch/.claude/rules/coding_standards/tests.md"
     },
     {
@@ -675,7 +675,7 @@
         "crypto-watcher/src/tests/**",
         "crypto-watcher/**/*_test.rs"
       ],
-      "sha256": "dabb3bc9446be9d8d3af4dbcfd8b648fd8fa2b005913b1ebb8b9e0d2c7932688",
+      "sha256": "a878a385820dd45f62272665b3ece2a626ebe09c8c6ad1b3c18bc14e9642a065",
       "source": "crypto-watcher/.claude/rules/coding_standards/tests.md"
     },
     {
@@ -707,7 +707,7 @@
         "bet-aggregator/src/tests/**",
         "bet-aggregator/**/*_test.rs"
       ],
-      "sha256": "dabb3bc9446be9d8d3af4dbcfd8b648fd8fa2b005913b1ebb8b9e0d2c7932688",
+      "sha256": "d403310c11d7f3c83eb9220750b83fad9540165371ff960c23cb54cb53532ecb",
       "source": "bet-aggregator/.claude/rules/coding_standards/tests.md"
     },
     {
@@ -745,7 +745,7 @@
         "campaign-sub/src/tests/**",
         "campaign-sub/**/*_test.rs"
       ],
-      "sha256": "dabb3bc9446be9d8d3af4dbcfd8b648fd8fa2b005913b1ebb8b9e0d2c7932688",
+      "sha256": "ea1b163e424490f1ff142d83e8ec90ebc217cdd0c9f5b7e329ad7bea24c3af0c",
       "source": "campaign-sub/.claude/rules/coding_standards/tests.md"
     },
     {
@@ -793,7 +793,7 @@
         "live-sub/src/tests/**",
         "live-sub/**/*_test.rs"
       ],
-      "sha256": "dabb3bc9446be9d8d3af4dbcfd8b648fd8fa2b005913b1ebb8b9e0d2c7932688",
+      "sha256": "182502b2776fc339f6c90e321050106cf7cc3d0958d0559be9b99a0c8ae5fde7",
       "source": "live-sub/.claude/rules/coding_standards/tests.md"
     },
     {
@@ -887,7 +887,7 @@
         "lotto-service/src/tests/**",
         "lotto-service/**/*_test.rs"
       ],
-      "sha256": "dabb3bc9446be9d8d3af4dbcfd8b648fd8fa2b005913b1ebb8b9e0d2c7932688",
+      "sha256": "5f76fbe020286141c1d15b147af87c3ad3eadd1e526825c911dceeb7581af6e0",
       "source": "lotto-service/.claude/rules/coding_standards/tests.md"
     },
     {
