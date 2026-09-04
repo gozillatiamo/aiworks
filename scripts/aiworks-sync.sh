@@ -156,13 +156,14 @@ ensure_graphify() {
   else warn "could not install graphify automatically (need uv or pipx + network) — install it by hand (uv tool install --python 3.12 'graphifyy[leiden,svg,sql]'); the doc-graph step will SKIP until then"; fi
 }
 
-# ── the meta repo's doc graph: report, never silently rebuild ─────────────────────
-# graph.json + GRAPH_REPORT.md are COMMITTED, so a fresh clone already has the map and a
-# sync must not spend the semantic pass again (~1.3M input tokens over 192 prose files,
-# serialised — graphify forces concurrency 1 on the claude-cli backend). So this step only
-# reports, and hands over the one command that refreshes it. It also installs the git merge
-# driver, which is what stops two people committing graph.json in parallel from landing
-# conflict markers in it.
+# ── the workspace repo's doc graph: report, never silently rebuild ────────────────
+# The graph is NOT committed — it is derived, per-workspace state (see .gitignore) — so a
+# fresh clone has none and builds it once, by hand. A sync must never spend the semantic
+# pass on its own: it is the one expensive step here, it is serialised (graphify forces
+# concurrency 1 on the claude-cli backend), and it grows with the repo's prose. So this step
+# only reports, and hands over the one command that refreshes it. `hook install` still runs,
+# for the post-commit rebuild and for the union merge driver a workspace that CHOOSES to
+# commit its own graph needs.
 sync_doc_graph() {
   step "Check the meta repo's doc graph (reports only — never re-spends the semantic pass)"
   command -v graphify >/dev/null 2>&1 || { warn "graphify not on PATH — doc graph not checked"; return 0; }
