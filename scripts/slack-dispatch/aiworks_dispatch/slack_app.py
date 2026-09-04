@@ -109,7 +109,7 @@ def render_workflow_list(flows: list[tuple[str, str]]) -> list[str]:
             "ถ้าอยากจิกรายตัว - เช็คด้วย `agent:list`."
         ),
         empty=(
-            ":confused_dog: ไม่เจอ workflow เลยแฮะ — `.claude/workflows/` ว่างหรืออ่านไม่ได้.\n"
+            ":confused_dog: ไม่เจอ workflow เลยแฮะ — `.claude/workflows/src/` ว่างหรืออ่านไม่ได้.\n"
             "เช็ค `WORKSPACE_ROOT` ใน `env` ว่าชี้ที่ meta-repo main clone รึเปล่า."
         ),
         prefix="workflow",
