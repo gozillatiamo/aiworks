@@ -1,19 +1,27 @@
-# The doc graph covers PROSE only — see docs/adr/0013.
+# The doc graph covers prose, PLUS the shell this workspace is written in — docs/adr/0013.
 #
-# codegraph already owns code, and it owns it better: it returns a symbol's verbatim
-# source in one call, which graphify structurally cannot (its nodes carry a start line
-# and no text). So this graph deliberately indexes no code at all, and the two never
-# overlap. Everything here EXCLUDES; a .graphifyignore can only ever narrow, never
-# re-include what .gitignore already dropped.
+# codegraph owns code, and it owns it better: it returns a symbol's verbatim source in one
+# call, which graphify structurally cannot (its nodes carry a start line and no text). So
+# every language codegraph indexes stays out, below, and the two never overlap.
+#
+# Shell is the exception, and `*.sh` is deliberately NOT in the list. There is no
+# `.codegraph/` at this root and codegraph indexes no shell anywhere, so excluding it left
+# the workspace's own 125 adapter and tooling scripts indexed by NOTHING. The visible
+# symptom: every `calls` edge in the graph was inferred from prose describing a script
+# rather than read off the script, with no way to tell a true one from an invented one.
+# Including shell costs no LLM call — it is AST-extracted, like all code.
+#
+# Everything here EXCLUDES; a .graphifyignore can only ever narrow, never re-include what
+# .gitignore already dropped.
 #
 # Already excluded for free by the root .gitignore: the 21 product repo clones (each an
 # anchored /<repo>/ line), node_modules/, agent_logs/, docs/brd/, docs/*.html, and the
 # skill eval workspaces. Nothing below needs to repeat them.
 
-# ── everything that is not prose ───────────────────────────────────────────────
-# Excluding by TYPE rather than by directory is what keeps scripts/k8s/README.md and
-# the other adapter docs in the graph while their shell and .env neighbours stay out.
-*.sh
+# ── everything that is neither prose nor this workspace's own shell ────────────
+# Excluding by TYPE rather than by directory is what keeps scripts/k8s/README.md and the
+# other adapter docs in the graph. It is NOT what keeps .env out — the env-file section
+# below does that on its own, so `*.sh` coming off this list changes nothing about secrets.
 *.py
 *.js
 *.mjs
@@ -39,10 +47,11 @@
 *.mp4
 *.pdf
 
-# Extensionless shell scripts a type glob cannot catch — verified by scanning the tree
-# and finding these three reach the graph as "code" when only the globs above are set.
-/aiworks
-/scripts/aiworks
+# Extensionless shell scripts a type glob cannot catch. Now WANTED, for the same reason
+# `*.sh` is: they are entrypoints, and codegraph indexes neither. Left here, commented, so
+# the next person knows they were found by scanning the tree rather than missed.
+#/aiworks
+#/scripts/aiworks
 
 # ── environment files ──────────────────────────────────────────────────────────
 # Belt and braces. The root .gitignore already drops .env and .env.*, and graphify
