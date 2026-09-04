@@ -1,0 +1,10 @@
+# graphify options for this workspace. Loaded by `graphify hook install`, which BAKES the
+# value into .git/hooks/post-commit as `export GRAPHIFY_VIZ_NODE_LIMIT="${GRAPHIFY_VIZ_NODE_LIMIT:-8000}"`
+# — so a per-run `GRAPHIFY_VIZ_NODE_LIMIT=... git commit` still wins. Re-run `graphify hook
+# install` after changing anything here; the hook keeps whatever was baked in at its last install.
+
+# The HTML export refuses a graph above this many nodes (built-in default: 5000). This
+# workspace's graph passed that once shell was indexed — 5182 nodes — and the export failed
+# with "too large for HTML viz" while graph.json and GRAPH_REPORT.md were written fine, so
+# the symptom is a stale graph.html rather than an obvious error. 0 disables the viz.
+viz_node_limit=8000
