@@ -140,7 +140,7 @@
       "scopes": [
         "paotung-template/src/**"
       ],
-      "sha256": "397c72f42eab66562109d845e9e65697404274e83edb20929cbf54ee6b577612",
+      "sha256": "0006b57e4f66595e60add849b6ea12c88d8006cba07899044954e3df8e3203f2",
       "source": "paotung-template/.claude/rules/coding_standards/standards.md"
     },
     {
@@ -149,7 +149,7 @@
         "paotung-template/**/*.spec.*",
         "paotung-template/**/*.stories.*"
       ],
-      "sha256": "13cd811c2b80fdb4c51da4908ca0d85cec26ba13ff5c94f453b04fdac76a353c",
+      "sha256": "1cd9cac34ffa57e4e516b8cc623bd1b30bb021127e09949447df4435bc223623",
       "source": "paotung-template/.claude/rules/coding_standards/tests.md"
     },
     {
@@ -351,7 +351,7 @@
         "agent-webservice/src/tests/**",
         "agent-webservice/**/*_test.rs"
       ],
-      "sha256": "dabb3bc9446be9d8d3af4dbcfd8b648fd8fa2b005913b1ebb8b9e0d2c7932688",
+      "sha256": "7437bbdd687e3c195f90f7b95400cd33e8bc0856eb07d1e632a60514c9fd1fb2",
       "source": "agent-webservice/.claude/rules/coding_standards/tests.md"
     },
     {

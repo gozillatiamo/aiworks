@@ -168,6 +168,10 @@
       {
         "command": "./.cursor/hooks/hook-shim.sh '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/dev-wrapper/posttool-context-budget.sh'",
         "timeout": 10
+      },
+      {
+        "command": "./.cursor/hooks/hook-shim.sh '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/dev-wrapper/context-handoff.sh'",
+        "timeout": 10
       }
     ],
     "beforeSubmitPrompt": [
@@ -199,6 +203,11 @@
       {
         "command": "./.cursor/hooks/hook-shim.sh '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/repo-health-check.sh'",
         "timeout": 15
+      },
+      {
+        "command": "./.cursor/hooks/hook-shim.sh '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/dev-wrapper/context-handoff.sh'",
+        "timeout": 10,
+        "matcher": "compact"
       }
     ],
     "sessionEnd": [
