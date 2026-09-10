@@ -123,6 +123,7 @@ glab auth login
 ```sh
 gcloud auth application-default login
 gcloud auth login                        # user credential — `gcloud compute ssh` needs this one
+gcloud auth configure-docker asia.gcr.io # some repos pull docker images from this registry
 ```
 
 4.2.1 **Prod triage authorization** — the two read-only deployed-env triage MCPs
