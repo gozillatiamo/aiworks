@@ -97,6 +97,11 @@
             "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/hook_shim.sh\" PostToolUse preserve IiRDTEFVREVfUFJPSkVDVF9ESVIiLy5jbGF1ZGUvaG9va3MvZGV2LXdyYXBwZXIvY29udGV4dC1oYW5kb2ZmLnNo",
             "timeout": 10,
             "type": "command"
+          },
+          {
+            "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/hook_shim.sh\" PostToolUse preserve IiRDTEFVREVfUFJPSkVDVF9ESVIiLy5jbGF1ZGUvaG9va3MvZGV2LXdyYXBwZXIvcG9zdHRvb2wtYWdlbnQtcmVsYXkuc2g=",
+            "timeout": 10,
+            "type": "command"
           }
         ],
         "matcher": "*"
@@ -257,6 +262,11 @@
             "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/hook_shim.sh\" PreToolUse preserve IiRDTEFVREVfUFJPSkVDVF9ESVIiLy5jbGF1ZGUvaG9va3Mvdm9pY2UtbmFycmF0ZS5zaA==",
             "timeout": 10,
             "type": "command"
+          },
+          {
+            "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/hook_shim.sh\" PreToolUse preserve IiRDTEFVREVfUFJPSkVDVF9ESVIiLy5jbGF1ZGUvaG9va3MvZGV2LXdyYXBwZXIvY29udGV4dC1oYW5kb2ZmLnNo",
+            "timeout": 10,
+            "type": "command"
           }
         ],
         "matcher": "*"
@@ -317,16 +327,6 @@
       {
         "hooks": [
           {
-            "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/hook_shim.sh\" SessionStart compact IiRDTEFVREVfUFJPSkVDVF9ESVIiLy5jbGF1ZGUvaG9va3MvZGV2LXdyYXBwZXIvY29udGV4dC1oYW5kb2ZmLnNo",
-            "timeout": 10,
-            "type": "command"
-          }
-        ],
-        "matcher": "^compact$"
-      },
-      {
-        "hooks": [
-          {
             "additionalContextLimit": 8000,
             "command": "python3 \"$(git rev-parse --show-toplevel)/.codex/hooks/rule_context.py\"",
             "type": "command"
@@ -350,6 +350,18 @@
           },
           {
             "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/hook_shim.sh\" Stop preserve IiRDTEFVREVfUFJPSkVDVF9ESVIiLy5jbGF1ZGUvaG9va3Mvc3RhZ2VoYW5kLWZvbGxvdy5zaA==",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/hook_shim.sh\" SubagentStop preserve IiRDTEFVREVfUFJPSkVDVF9ESVIiLy5jbGF1ZGUvaG9va3MvZGV2LXdyYXBwZXIvcG9zdHRvb2wtYWdlbnQtcmVsYXkuc2g=",
             "timeout": 10,
             "type": "command"
           }

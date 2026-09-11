@@ -637,7 +637,7 @@
         "game/benches/**",
         "game/src/bin/tests.rs"
       ],
-      "sha256": "24097dc345d91af28b2a4ab6a34e0882d807f4e3b4e7ddb80d3f50115843d040",
+      "sha256": "db3a99316af806a7a01e40ac056689f1cb4fb067573c9f5db75c4a9c1d65ea1d",
       "source": "game/.claude/rules/testing.md"
     },
     {
@@ -730,7 +730,7 @@
     },
     {
       "scopes": [],
-      "sha256": "20f455fbdd3f8c246a27ff7fe45d676326c5501d33ac84dab73bac819a3b19ce",
+      "sha256": "afe292fa9dc14dcd63dcf43eea0195aaebe8e478cfca156268bba339248105f3",
       "source": "campaign-sub/.claude/rules/architecture.md"
     },
     {
