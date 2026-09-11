@@ -637,7 +637,7 @@
         "game/benches/**",
         "game/src/bin/tests.rs"
       ],
-      "sha256": "24097dc345d91af28b2a4ab6a34e0882d807f4e3b4e7ddb80d3f50115843d040",
+      "sha256": "db3a99316af806a7a01e40ac056689f1cb4fb067573c9f5db75c4a9c1d65ea1d",
       "source": "game/.claude/rules/testing.md"
     },
     {

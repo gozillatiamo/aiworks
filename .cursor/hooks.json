@@ -123,6 +123,10 @@
       {
         "command": "./.cursor/hooks/hook-shim.sh '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/voice-narrate.sh'",
         "timeout": 10
+      },
+      {
+        "command": "./.cursor/hooks/hook-shim.sh '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/dev-wrapper/context-handoff.sh'",
+        "timeout": 10
       }
     ],
     "postToolUse": [
@@ -172,6 +176,10 @@
       {
         "command": "./.cursor/hooks/hook-shim.sh '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/dev-wrapper/context-handoff.sh'",
         "timeout": 10
+      },
+      {
+        "command": "./.cursor/hooks/hook-shim.sh '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/dev-wrapper/posttool-agent-relay.sh'",
+        "timeout": 10
       }
     ],
     "beforeSubmitPrompt": [
@@ -203,11 +211,6 @@
       {
         "command": "./.cursor/hooks/hook-shim.sh '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/repo-health-check.sh'",
         "timeout": 15
-      },
-      {
-        "command": "./.cursor/hooks/hook-shim.sh '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/dev-wrapper/context-handoff.sh'",
-        "timeout": 10,
-        "matcher": "compact"
       }
     ],
     "sessionEnd": [
@@ -227,6 +230,12 @@
       },
       {
         "command": "./.cursor/hooks/hook-shim.sh '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stagehand-follow.sh'",
+        "timeout": 10
+      }
+    ],
+    "subagentStop": [
+      {
+        "command": "./.cursor/hooks/hook-shim.sh '\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/dev-wrapper/posttool-agent-relay.sh'",
         "timeout": 10
       }
     ]
