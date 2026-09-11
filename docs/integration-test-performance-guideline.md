@@ -158,7 +158,28 @@ query (see slices 1-2 below), not a serialization problem.
   architecture genuinely cannot reuse its run function should the
   divergence be accepted — and then at minimum the `--bin` target scope must
   match, since that one is a real speed regression rather than a cosmetic
-  difference.
+  difference. *Confirmed to generalize:* the same pattern was ported as-is to
+  a second, differently-shaped runner (`game`'s fixed `TEST_GROUPS` of cargo
+  targets run as parallel threads, vs `agent-webservice`'s per-case
+  duration-balanced buckets across N worker processes). Only the run function
+  being looped changed (`run_test_groups` vs `run_suite`); the mtime-poll,
+  settle-wait and changed-paths helpers were copied verbatim. Two
+  repo-specific adaptations were needed, both to *what* is watched rather
+  than *how*: a runner whose cases are integration tests must watch `tests/`
+  as well as `src/`, and one whose cases load SQL/Redis fixture files must
+  include those extensions — `src/**/*.rs` alone would miss the files a dev
+  iterating on a test actually edits, which the old `cargo watch` (whole
+  project dir) never did. Once named as explicit constants
+  (`WATCHED_DIRS`/`WATCHED_EXTENSIONS`) rather than inlined into the
+  snapshot function, this stopped being a one-off `game`-specific
+  adaptation: `agent-webservice`'s own fixtures also turned out to live
+  under `src/` (`src/tests/mock_pg/**/*.sql`, `src/tests/mock_redis/**/*.redis`)
+  and it also has a `tests/` integration-test target (`instrument_hygiene.rs`)
+  — the exact same two-dir, three-extension list applied there too, ported
+  back after the fact. Default new repos to `["src", "tests"]` /
+  `["rs", "sql", "redis"]` and only narrow from there if a repo genuinely
+  has no fixture files or no separate `tests/` directory, rather than
+  starting from `src/**/*.rs` and rediscovering the gap per repo.
 - **`Command::output()` captures stderr too, silently — a slow step's own
   progress output disappears with it.** Anything that shells out to `cargo`
   (or another tool that prints its own "working..." progress on stderr,
@@ -171,7 +192,13 @@ query (see slices 1-2 below), not a serialization problem.
   (via `.spawn()` + `.wait_with_output()`, since `.output()` doesn't accept
   a pre-set stdio override cleanly) — only the piece you actually need to
   parse gets captured, everything else streams live same as it would with
-  no redirection at all.
+  no redirection at all. *Does not always apply:* auditing `game`'s runner
+  for the same bug found no instance — its `--watch` used `.status()`
+  (inherits all three streams) and its only `.output()` call is a fast
+  `docker ps -aq --filter` whose stderr carries nothing worth streaming. The
+  gotcha is specific to `.output()` on a *slow* child whose stderr *is* the
+  progress cue; a runner that never lists cases via `cargo test -- --list`
+  simply has no such call site. Check before "fixing".
 
 ## 4. CI pipeline for a testcontainers-based suite (Docker-outside-of-Docker)
 
