@@ -1,5 +1,10 @@
 # ofb-platform — mani projects. path is relative to THIS file dir (mani.d/), so ../agent-db resolves under the workspace root.
 projects:
+  bet-commission-sub:
+    desc: "A subscription service for record and calculate per transaction for turnover and commission"
+    url: git@gitlab.com:bluepicode/ofb/bet-commission-sub.git
+    path: ../bet-commission-sub
+    tags: [ofb-platform, rust]
   agent-ofb-cypress:
     desc: "The cross-repo QA suite for the front-end repo. It's contains the E2E UI tests for the front-end (OHANABET skin)."
     url: git@gitlab.com:bluepicode/qa/agent-ofb-cypress.git

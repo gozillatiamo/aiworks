@@ -168,6 +168,14 @@ dev_cycle:
 products:
   - id: ofb-platform
     repos:
+      - url: git@gitlab.com:bluepicode/ofb/bet-commission-sub.git
+        kind: service
+        desc: "A subscription service for record and calculate per transaction for turnover and commission"
+        lang: rust
+        green: "unit tests + integration tests passed successfully"
+        guardian_focus: "secrets, data-protection, input validation"
+        known_false_reds: "a full cargo test run is non-deterministic because the suite shares one test database, so an unrelated test can fail on ordering or leftover rows; re-run the scoped test in isolation against the base branch before calling it a real failure"
+
       - url: git@gitlab.com:bluepicode/qa/agent-ofb-cypress.git
         kind: test-suite
         desc: "The cross-repo QA suite for the front-end repo. It's contains the E2E UI tests for the front-end (OHANABET skin)."
@@ -182,7 +190,6 @@ products:
         lang: rust
         green: "unit tests + integration tests passed successfully"
         guardian_focus: "secrets, data-protection"
-
 
       - url: git@gitlab.com:bluepicode/ofb/agent-db.git
         kind: migration

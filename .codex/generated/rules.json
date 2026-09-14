@@ -21,6 +21,43 @@
     },
     {
       "scopes": [
+        "bet-commission-sub/src/**"
+      ],
+      "sha256": "762b9f264ee2fb3c45c927fcdb0057f4af22097c9a530e88f436b2ce369c349c",
+      "source": "bet-commission-sub/.claude/rules/coding_standards/standards.md"
+    },
+    {
+      "scopes": [
+        "bet-commission-sub/src/tests/**",
+        "bet-commission-sub/**/*_test.rs"
+      ],
+      "sha256": "713fd20a74725b3b5b144069fc8c92f81c68c3d1baa8551fa2312ea94e102224",
+      "source": "bet-commission-sub/.claude/rules/coding_standards/tests.md"
+    },
+    {
+      "scopes": [
+        "bet-commission-sub/src/services/**",
+        "bet-commission-sub/src/dao/**",
+        "bet-commission-sub/src/redis_util.rs",
+        "bet-commission-sub/src/constant.rs",
+        "bet-commission-sub/src/main.rs",
+        "bet-commission-sub/src/bin/reconcile.rs"
+      ],
+      "sha256": "d7ca4eae3e7221c2430ede6d3324468cae467b8f40d20b1b3b075d48c34e1e39",
+      "source": "bet-commission-sub/.claude/rules/commission-write-path.md"
+    },
+    {
+      "scopes": [
+        "bet-commission-sub/tests/**",
+        "bet-commission-sub/src/bin/tests.rs",
+        "bet-commission-sub/loadtests/**",
+        "bet-commission-sub/.gitlab-ci.yml"
+      ],
+      "sha256": "598d5c2c2dcb096af8bb6928ce656c0ec67c2eee10a86f461140621a7f4b3eb0",
+      "source": "bet-commission-sub/.claude/rules/testing.md"
+    },
+    {
+      "scopes": [
         "agent-ofb-cypress/.gitlab-ci.yml",
         "agent-ofb-cypress/scripts/**"
       ],
@@ -270,7 +307,7 @@
     },
     {
       "scopes": [],
-      "sha256": "7de69d0415b2ef50d897fc6eac776de9992c70ac276603bcd4c1d31034a62e1f",
+      "sha256": "cf612017f66ecc705f0934439bc239ed9b6200563e1ae668635d4670ee558868",
       "source": "agent-webservice/.claude/rules/architecture.md"
     },
     {

@@ -142,6 +142,16 @@ const STATUS = {
   done: 'DONE',
 }
 const REPOS = {
+  'bet-commission-sub': {
+    path: 'bet-commission-sub', kind: 'service',
+    base: { feature: 'develop', fix: 'main' },
+    plan: 'development-planner', build: 'developer', review: 'code-reviewer',
+    guard: true, perf: true,
+    green: 'unit tests + integration tests passed successfully',
+    guardianFocus: 'secrets, data-protection, input validation',
+    knownFalseReds: 'a full cargo test run is non-deterministic because the suite shares one test database, so an unrelated test can fail on ordering or leftover rows; re-run the scoped test in isolation against the base branch before calling it a real failure',
+    distribute: null,
+  },
   'agent-ofb-cypress': {
     path: 'agent-ofb-cypress', kind: 'test-suite',
     base: { feature: 'develop', fix: 'develop' },

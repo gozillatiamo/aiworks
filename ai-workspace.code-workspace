@@ -5,6 +5,10 @@
       "path": "."
     },
     {
+      "name": "bet-commission-sub",
+      "path": "bet-commission-sub"
+    },
+    {
       "name": "agent-ofb-cypress",
       "path": "agent-ofb-cypress"
     },
