@@ -1,0 +1,46 @@
+graph TD
+    subgraph PGCluster["PostgreSQL 15.14 / 17.7 with pg_partman"]
+        MAD[("MAD - master-agent family<br/>subdomain_resolver, domain_resolver, master_site,<br/>wallet_resolver, master_feature_toggle")]
+        ASS[("ASS - shard family<br/>16 sharded agency DBs<br/>player, bet_log, wallets, commission, cashback")]
+        LOT[("master-lotto family")]
+        CWDB[("crypto-watcher's own Postgres<br/>own Liquibase changelogs")]
+    end
+
+    subgraph RedisCluster["Redis / Valkey — shared cluster"]
+        CACHE["game-catalog cache (owned by the game crate)"]
+        KEYS["bet_ttl · bet:{id} · raindrop:* · commission:processed:* · bet_commission_sub:lease"]
+        STREAMS["bet_stream · bet_payout_stream · daily_checkin_stream · lotto_transaction_stream · raindrop_refund_stream · *_dlq · commission_shadow_stream"]
+    end
+
+    DB["agent-db (Liquibase) — the ONLY repo that changes schema"]
+    DB -->|"master.yml"| MAD
+    DB -->|"shard.yml"| ASS
+    DB -->|"lotto.yml"| LOT
+
+    AWS["agent-webservice"] --> MAD
+    AWS --> ASS
+    AWS --> KEYS
+    AWS --> STREAMS
+    LOTTO["lotto-service"] --> MAD
+    LOTTO --> LOT
+    LOTTO --> ASS
+    LOTTO --> STREAMS
+    GAME["game crate"] --> CACHE
+    GAME --> MAD
+
+    BCS["bet-commission-sub"] --> ASS
+    BCS --> STREAMS
+    CAMP["campaign-sub"] --> MAD
+    CAMP --> ASS
+    CAMP --> STREAMS
+    LIVE["live-sub"] --> MAD
+    LIVE --> ASS
+    LIVE --> STREAMS
+    AGGR["bet-aggregator"] --> KEYS
+    AGGR --> STREAMS
+    WATCH["crypto-watcher"] --> CWDB
+
+    CB["cashback-batch"] --> ASS
+    TCB["turnover-commission-batch"] --> ASS
+    CMB["commission-batch"] --> MAD
+    CMB --> ASS

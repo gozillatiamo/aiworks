@@ -1,0 +1,11 @@
+flowchart LR
+    T["Ticket OFB-n"] --> P1["/plan-testcases<br/>qa-planner"]
+    P1 --> TC["agent_logs/OFB-n-testcases.md<br/>3-6 BDD Given / When / Then scenarios<br/>plus regression checks"]
+    TC --> P2["/plan-automate<br/>qa-planner"]
+    P2 --> AP["agent_logs/OFB-n-automation-plan.md<br/>which Page Objects and specs to add or reuse,<br/>selectors to confirm, runner wiring,<br/>automatable vs manual-only"]
+    AP --> C["/coding-automate<br/>qa-runner"]
+    C --> SPEC["Page Objects + specs, each test titled with its TC id"]
+    SPEC --> RUN["scripts/dev.sh test"]
+    RUN --> BUGS["agent_logs/OFB-n-bugs.md<br/>genuine app bugs only"]
+    RUN --> REP["/report-test-results<br/>agent_logs/OFB-n-report.md"]
+    REP --> TICKET["ONE upserted comment on the ticket,<br/>keyed [test-report - repo]"]

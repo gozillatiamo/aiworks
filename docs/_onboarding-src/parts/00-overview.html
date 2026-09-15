@@ -1,0 +1,124 @@
+<header class="doc-hero">
+  <span class="eyebrow">Onboarding · start here</span>
+  <h1>Welcome to the OFB realm</h1>
+  <p>What we build, what runs where, how work travels from a ticket to production, and what you are
+     allowed to break. Written for a developer or a QA engineer on their first morning.</p>
+</header>
+
+<section class="doc-section" data-section data-section-id="start-here" data-section-title="Start here — the big picture">
+  <h2><span class="num">00</span>The big picture</h2>
+
+  <div class="callout" data-variant="info" data-block="callout" data-auto-island>
+    <div class="callout-title">Where these facts come from</div>
+    <p>The ecosystem below was read out of <code>workspace.config.yaml</code> — the file the root
+       <code>CLAUDE.md</code> calls the source of truth and <code>@</code>-imports — plus the repos
+       themselves. Every repo's role, language, <code>green</code> criterion and known false reds are
+       quoted from that config's <code>products[].repos[]</code>, not guessed.</p>
+    <p>One thing to know on day one: <code>workspace.config.yaml</code> is <b>committed on
+       <code>develop</code></b> and is not ignored there. It is <b>absent from <code>main</code></b>,
+       whose <code>.gitignore</code> still lists it — so a branch cut from <code>main</code> has no
+       config in the working tree, and every tool that reads it falls back to the template's
+       defaults instead of ours. If lists here stop matching what you see locally, check which
+       branch you are on first.</p>
+  </div>
+
+  <p class="lead">Every claim in this document traces to a file in this workspace, read on
+     2026-09-15. Where a claim is an inference rather than something a file states outright, it is
+     labelled <span class="inferred">(inferred)</span>. Where we genuinely do not know, it is an open
+     question with a named owner in <a href="#open-gaps">Open gaps</a> — not a guess.</p>
+
+  <div class="kpis" data-block="kpis" data-auto-island>
+    <div class="kpi"><div class="v">23</div><div class="l">repos in the workspace</div></div>
+    <div class="kpi"><div class="v">7</div><div class="l">tiers they fall into</div></div>
+    <div class="kpi"><div class="v">16</div><div class="l">ASS shard databases</div></div>
+    <div class="kpi"><div class="v">2</div><div class="l">player-facing brands</div></div>
+  </div>
+
+  <h3>What OFB is, in five sentences</h3>
+  <div data-block="prose" data-auto-island>
+    <p>We build and operate <b>One For Bet (OFB)</b>, an online betting platform for the Thai market.
+       It is <b>multi-tenant</b>: one deployment serves many business customers (<b>agencies</b>), each
+       running one or more branded player websites (<b>sites</b>), and which agency a request belongs to
+       is worked out per request rather than configured per deployment.</p>
+    <p>We mostly do not build the games. We integrate third-party <b>game aggregators</b> and act as
+       the wallet of record — money in, bets out, winnings back, commission and cashback paid on top.</p>
+    <p>One Rust service, <code>agent-webservice</code>, is the core of it: every player site, every
+       aggregator callback and every internal service reaches it. It appends events to
+       <b>Redis Streams</b>, and a tier of subscriber services consumes those streams and does the slow
+       work. Nothing calls back the other way.</p>
+    <p>Around that sit 23 repositories in 7 tiers — player frontends, subscribers, scheduled money
+       batches, QA suites, and the tooling that drives all of it.</p>
+  </div>
+
+  {{DIAGRAM:d1}}
+
+  <h3>Where everything else lives</h3>
+  <p>This page is the ten-minute version. Every detail below lives on exactly one other page — nothing
+     is duplicated, so there is only ever one place to fix a fact.</p>
+
+  <div class="pmap" data-block="prose" data-auto-island>
+    <a class="pcard" href="onboarding-ecosystem.html">
+      <span class="pcard-n">01</span>
+      <b>What we build</b>
+      <span>The vocabulary — agency, site, player, brand — and the ecosystem map: all 23 repos, in their
+        7 tiers, with what each one owns.</span>
+    </a>
+    <a class="pcard" href="onboarding-architecture.html">
+      <span class="pcard-n">02</span>
+      <b>Architecture</b>
+      <span>Six diagrams of one system: containers, the batch tier, a bet end to end, the commission
+        cutover, and who owns which store. Plus the traps.</span>
+    </a>
+    <a class="pcard" href="onboarding-runtime.html">
+      <span class="pcard-n">03</span>
+      <b>Runtime &amp; infra</b>
+      <span>Where it actually runs: the Postgres families, Redis stream retention, GCP and CI/CD, which
+        branch deploys to which environment, and every port.</span>
+    </a>
+    <a class="pcard" href="onboarding-pipeline.html">
+      <span class="pcard-n">04</span>
+      <b>How we work</b>
+      <span>The delivery pipeline: provider adapters, the ticket lifecycle, the dev-cycle phases, the
+        review ledger, the gates, and what a <code>Human:</code> comment means.</span>
+    </a>
+    <a class="pcard" href="onboarding-dev.html">
+      <span class="pcard-n">05</span>
+      <b>Developer path</b>
+      <span>Day one, your first ticket, and the rules you must not break while writing code here.</span>
+    </a>
+    <a class="pcard" href="onboarding-qa.html">
+      <span class="pcard-n">06</span>
+      <b>QA path</b>
+      <span>Day one for QA, the artifact chain each step writes, and how a verdict reaches the ticket.</span>
+    </a>
+    <a class="pcard" href="onboarding-reference.html">
+      <span class="pcard-n">07</span>
+      <b>Reference</b>
+      <span>Where to read next, the ten open questions with named owners, and the one-page cheat sheet.
+        This is the page to bookmark.</span>
+    </a>
+  </div>
+
+  <h3>Pick your path</h3>
+  <div class="paths" data-block="prose" data-auto-island>
+    <a class="path-card" href="onboarding-dev.html">
+      <b>I am a developer</b>
+      <span>Go to the developer path — day-one setup, your first ticket, and the hard rules.</span>
+    </a>
+    <a class="path-card" href="onboarding-qa.html">
+      <b>I am a QA engineer</b>
+      <span>Go to the QA path — the suites, the artifact chain, and how a verdict lands on a ticket.</span>
+    </a>
+  </div>
+
+  <div class="callout" data-variant="tip" data-block="callout" data-auto-island>
+    <div class="callout-title">Your first hour</div>
+    <p>Read this page, then <a href="onboarding-ecosystem.html">01 What we build</a> for the words and
+       the map. Skim the pictures on <a href="onboarding-architecture.html">02 Architecture</a>. Then go
+       straight to your own path — <a href="onboarding-dev.html">05 Developer</a> or
+       <a href="onboarding-qa.html">06 QA</a> — and start working through its checklist. Come back to
+       <a href="onboarding-runtime.html">03 Runtime</a> and
+       <a href="onboarding-pipeline.html">04 How we work</a> when something you run does not behave.</p>
+    <p>Press <kbd>⌘K</kbd> (or <kbd>Ctrl</kbd>+<kbd>K</kbd>) anywhere to search every page at once.</p>
+  </div>
+</section>

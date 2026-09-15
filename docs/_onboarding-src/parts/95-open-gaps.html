@@ -1,0 +1,133 @@
+<section class="doc-section" data-section data-section-id="open-gaps" data-section-title="Open gaps — a to-do list, not a hole">
+  <h2><span class="num">09</span>Open gaps</h2>
+
+  <p class="lead">Each item below is phrased as a question for a named human, because that is what it
+     is: an actionable to-do list, not an embarrassment to soften. <b>Nothing here was guessed.</b>
+     Every gap is a thing the discovery pass looked for and could not find on disk.</p>
+
+  <h3>9.1 What the config settles</h3>
+
+  <p>Most of what an earlier draft of this document listed as unknown is declared in
+     <code>workspace.config.yaml</code>. The values below are quoted from it, so treat them as
+     authoritative and the repos as the thing that must match:</p>
+
+  <table>
+    <caption>Declared in <code>workspace.config.yaml</code></caption>
+    <thead><tr><th>Key</th><th>Our value</th></tr></thead>
+    <tbody>
+      <tr><td><code>org.name</code> · <code>org.product</code></td><td><b>bluePi</b> · <b>OFB</b></td></tr>
+      <tr><td><code>vcs.provider</code> · <code>auto_merge</code></td><td><code>gitlab</code> · <code>false</code> — a human merges</td></tr>
+      <tr><td><code>tracker</code></td><td><code>jira</code>, prefix <b><code>OFB</code></b>, <code>bluepi.atlassian.net</code></td></tr>
+      <tr><td><code>tracker.statuses</code></td><td>TO DO → IN PROGRESS → CODE REVIEW → READY TO MERGE → READY TO TEST → TESTING → DONE</td></tr>
+      <tr><td><code>notify</code></td><td>Slack, <code>#dev-oneforbet</code></td></tr>
+      <tr><td><code>observability</code></td><td>SigNoz, <code>signoz.afufc.com</code></td></tr>
+      <tr><td><code>branch_model</code></td><td><code>feature_base: develop</code> · <code>fix_base: main</code> (per-repo overrides exist — see <a href="onboarding-dev.html#dev-track">§06</a>)</td></tr>
+      <tr><td><code>quality_gate.provider</code></td><td><code>none</code> — SonarQube config files exist in the repos, but no gate is armed</td></tr>
+      <tr><td><code>review.max_rounds</code></td><td>14 — the only terminal bound on a review loop</td></tr>
+      <tr><td><code>loadtest</code></td><td>tolerance 10% · 2 noise runs · ceiling ×2 · 3 fix rounds</td></tr>
+      <tr><td><code>diagrams.enabled</code></td><td><code>true</code>, via <code>mermaid-ink</code>, max 2 per ticket</td></tr>
+      <tr><td><code>artifacts.enabled</code></td><td><code>false</code></td></tr>
+      <tr><td><code>dev_cycle.token_budget</code></td><td>6,000,000</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout" data-variant="warning" data-block="callout" data-auto-island>
+    <div class="callout-title"><code>main</code> has no config — and <code>fix/*</code> branches off it</div>
+    <p><code>workspace.config.yaml</code> is committed on <code>develop</code>, where
+       <code>.gitignore</code> no longer lists it. On <code>main</code> the old ignore entry is still
+       there and the file was never committed, so a branch cut from <code>main</code> has no config in
+       its tree — <code>aiworks</code>, <code>mani sync</code> and the dev-cycle workflow then fall
+       back to the template's defaults, which are <b>not ours</b>. Since
+       <code>branch_model.fix_base</code> is <code>main</code>, <b>every <code>fix/*</code> branch
+       starts in that state.</b> <code>main</code> is currently 633 commits behind
+       <code>develop</code> and fast-forwards cleanly.</p>
+  </div>
+
+  <h3>9.2 Still genuinely open</h3>
+
+  <div class="gaps">
+    <div class="gap">
+      <h4><span class="qid">Q1</span>Four questions about what sits outside the application repos</h4>
+      <ul>
+        <li><b>Is there an API gateway or shared ingress?</b> <span class="inferred">(inferred)</span>
+            None was found in any application repo. The frontends reach the backend through
+            <code>NEXT_PUBLIC_BASE_URL</code>, and the <code>nginx.docker.conf</code> files in
+            <code>front-end</code> and <code>paotung-template</code> are each container's own web
+            server. What sits in front of <code>agent-webservice</code> in dev, staging and
+            production?</li>
+        <li><b>What are the cluster names and GKE projects per environment?</b> The
+            <code>k8s_triage</code> MCP derives <code>product</code> and <code>env</code> from a
+            kubeconfig context named
+            <code>gke_&lt;project&gt;_&lt;region&gt;_&lt;cluster&gt;</code> and requires both on every
+            call. The config's <code>monitoring.targets</code> names two projects —
+            <code>agent-384510</code> (staging and prod) and <code>onegame-427115</code> (staging and
+            prod) — but not the cluster names.</li>
+        <li><b>Where do the Kubernetes manifests live?</b> <code>seamless-api/k8s/</code> holds only a
+            README here. <span class="inferred">(inferred)</span></li>
+        <li><b>What is <code>seamless-api/gate/</code> for?</b> It appeared empty on this checkout and
+            is unmentioned in the repo's own <code>CLAUDE.md</code>.</li>
+      </ul>
+      <span class="owner">Owner: <b>DevOps</b> — owners of
+        <code>gitlab.com/bluepicode/devops/gitops/projects/agent/agent</code></span>
+    </div>
+
+    <div class="gap">
+      <h4><span class="qid">Q2</span>What is each repo's <code>distribute:</code> target after merge?</h4>
+      <p>Only <code>agent-db</code> declares one (<code>distribute: none</code>). Every other repo
+         leaves the field unset. Deployment is GitOps via ArgoCD, so <code>none</code> may well be
+         right for all of them — but unset and "deliberately none" read the same to a newcomer and
+         differently to the workflow.</p>
+      <span class="owner">Owner: <b>DevOps</b></span>
+    </div>
+
+    <div class="gap">
+      <h4><span class="qid">Q3</span>Should the three suiteless repos declare what <code>green</code> means for them?</h4>
+      <p>Every repo declares a <code>green:</code> string, but <code>bet-aggregator</code>,
+         <code>cashback-batch</code> and <code>crypto-watcher</code> all say <i>"unit tests +
+         integration tests passed successfully"</i> while having <b>no test suite on disk</b>. The
+         gate cannot pass what does not exist.</p>
+      <span class="owner">Owner: <b>each repo's tech lead</b></span>
+    </div>
+
+    <div class="gap">
+      <h4><span class="qid">Q4</span>Jira or GitLab issues for a back-office QA finding?</h4>
+      <p>The config settles the workspace default — <code>tracker.provider: jira</code>, prefix
+         <code>OFB</code>. But <code>ofb-backoffice-cypress/CLAUDE.md</code> still states <i>"Issues
+         are GitLab issues (<code>glab</code>)"</i> and points at its own
+         <code>docs/agents/issue-tracker.md</code>. Should that repo's <code>CLAUDE.md</code> be
+         corrected, or is it a deliberate local exception?</p>
+      <span class="owner">Owner: <b>the QA lead</b></span>
+    </div>
+
+    <div class="gap">
+      <h4><span class="qid">Q5</span>Is there a product stack script for <code>./aiworks run</code>?</h4>
+      <p><code>.superset/products/</code> contains only <code>example.sh</code>, so
+         <code>./aiworks run</code> has no product stack to bring up. Is there a
+         <code>&lt;product-id&gt;.sh</code> — <code>ofb-platform.sh</code> — a new joiner should copy,
+         declaring the repos per tier (databases / backends / frontends)?</p>
+      <span class="owner">Owner: <b>the workspace owner</b></span>
+    </div>
+
+    <div class="gap">
+      <h4><span class="qid">Q6</span>Should <code>docs/redis-stream-vs-kafka.html</code> be committed — and become an ADR?</h4>
+      <p>It is currently <b>untracked</b> in git. It carries a real architectural verdict backed by
+         production measurements. Should it be committed, and does its "not worth it, for now"
+         conclusion warrant an ADR so the decision survives the file?</p>
+      <span class="owner">Owner: <b>the workspace owner</b></span>
+    </div>
+  </div>
+
+  <h3>9.3 Things deliberately <i>not</i> listed as gaps</h3>
+
+  <div class="callout" data-variant="success" data-block="callout" data-auto-island>
+    <div class="callout-title">These are facts, not omissions</div>
+    <p><code>bet-aggregator</code>, <code>cashback-batch</code> and <code>crypto-watcher</code> have no
+       test suite; <code>front-end</code>, <code>backoffice</code> and <code>customization-widget</code>
+       have no unit-test runner; <code>turnover-commission-batch</code>'s CI runs no tests; and
+       <code>npm test</code> is deliberately not wired up in two of the Cypress repos. Each repo's own
+       <code>CLAUDE.md</code> says so in as many words.</p>
+    <p>The port 3001 collision between <code>backoffice</code> dev and <code>mock-agency-api</code> is
+       also settled rather than open: the config declares it a known false red, with the convention
+       <code>lsof -nP -iTCP:3001</code> then re-run with <code>DEV_PORT=&lt;free port&gt;</code>.</p>
+  </div>
+</section>

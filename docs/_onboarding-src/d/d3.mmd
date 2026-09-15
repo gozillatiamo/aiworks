@@ -1,0 +1,24 @@
+graph TD
+    subgraph K8s["Kubernetes indexed Jobs — startup.sh maps JOB_COMPLETION_INDEX to a shard"]
+        CB["cashback-batch — weekly, loss-based"]
+        TCB["turnover-commission-batch — daily, turnover-based, 3 referral levels"]
+        CMB["commission-batch — monthly, agency GGR + service fees"]
+    end
+
+    ASS[("ASS — 16 agency shard DBs")]
+    MAD[("MAD — master agent DB")]
+    SLACK["Slack"]
+
+    ASS --> CB
+    CB -->|"cashback_round, cashback_loss, cashback_contribute, summary"| ASS
+    ASS --> TCB
+    TCB -->|"turnover_commission_round, _contribute, _summary.amount"| ASS
+    MAD --> CMB
+    ASS --> CMB
+    CMB -->|"agency_transaction rows, debits agency_wallet"| ASS
+
+    CB --> SLACK
+    TCB --> SLACK
+    CMB -->|"only when ENVIRONMENT=prod"| SLACK
+
+    AWS["agent-webservice"] -->|"feeds the daily turnover_commission_log; lets players claim summaries"| ASS

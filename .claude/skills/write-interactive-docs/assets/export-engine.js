@@ -429,7 +429,22 @@
     const lab = document.createElement("span");
     lab.className = "wid-toolbar-label";
     lab.textContent = "Export page:";
+    // Theme toggle. Shares the `aiworks-theme` key with the rest of the doc set, so a
+    // choice made on one page holds across every page the reader opens next.
+    const themeGlyph = () =>
+      document.documentElement.getAttribute("data-theme") === "light" ? "◑ Light" : "◐ Dark";
+    const themeToggle = btn(themeGlyph(), "Toggle light / dark theme", () => {
+      const next =
+        document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", next);
+      try { localStorage.setItem("aiworks-theme", next); } catch (e) {}
+      themeToggle.textContent = themeGlyph();
+      themeToggle.setAttribute("aria-pressed", String(next === "light"));
+    });
+    themeToggle.setAttribute("aria-pressed",
+      String(document.documentElement.getAttribute("data-theme") === "light"));
     bar.append(
+      themeToggle,
       lab,
       btn("⧉ MD", "Copy whole page as Markdown", () => exportPage("md", "copy")),
       btn("↓ MD", "Download whole page as Markdown", () => exportPage("md", "download")),

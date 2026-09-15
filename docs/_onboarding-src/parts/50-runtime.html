@@ -1,0 +1,257 @@
+<section class="doc-section" data-section data-section-id="runtime" data-section-title="Runtime and infrastructure — where the code actually runs">
+  <h2><span class="num">04</span>Runtime and infrastructure</h2>
+
+  <p class="lead">The diagrams above show what talks to what. This section is the ground underneath
+     them: which databases exist, what Redis really is here, how a commit reaches production, what
+     the four environments mean, and which ports you will be fighting over on your laptop.</p>
+
+  <h3>4.1 PostgreSQL — three families, plus one outlier</h3>
+
+  <p>Postgres runs at versions <b>15.14</b> and <b>17.7</b>, with the <code>pg_partman</code>
+     partition-management extension, built from <code>agent-db</code>'s own <code>Dockerfile</code>.
+     <code>agent-db/bin/</code> holds the pg17&nbsp;→&nbsp;pg15 data-migration scripts. Every schema
+     in the three families is migrated by <b>Liquibase</b>, and all of it lives in
+     <code>agent-db</code> — no service migrates its own shared schema.</p>
+
+  <table>
+    <caption>The database families</caption>
+    <thead>
+      <tr><th>Family</th><th>How many</th><th>What lives there</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><b>master-agent (MAD)</b></td>
+        <td>one</td>
+        <td>Cross-agency resolution — <code>subdomain_resolver</code>, <code>domain_resolver</code>,
+            <code>master_site</code>, <code>wallet_resolver</code> — and platform-wide switches, most
+            importantly <code>master_feature_toggle</code>.</td>
+      </tr>
+      <tr>
+        <td><b>shard (ASS)</b></td>
+        <td><b>16</b></td>
+        <td>The sharded agency databases. A player or an agency lives on exactly one of them.
+            <code>campaign-sub</code> reaches them through <code>acquire_shard(key)</code>; batch jobs
+            address them as a hex index <code>0</code>–<code>f</code>.</td>
+      </tr>
+      <tr>
+        <td><b>master-lotto</b></td>
+        <td>one</td>
+        <td>The lottery platform's own database.</td>
+      </tr>
+      <tr>
+        <td><b><code>crypto-watcher</code></b></td>
+        <td>one, separate</td>
+        <td>Outside the three families entirely: its own Postgres with its own Liquibase changelogs.
+            Local <code>docker-compose</code> puts it on port <b>6000</b>.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout" data-variant="danger" data-block="callout" data-auto-island>
+    <div class="callout-title">Money is a bigint in micro-units — everywhere</div>
+    <p>Multiply a display amount by <b>1,000,000</b> to compare it against a stored value; divide by
+       1,000,000 to read one. <code>commission-batch</code> calls the unit micro-THB;
+       <code>live-sub</code> calls the same idea <code>CONVERT_RATIO</code>. Treat a raw amount you
+       see in a row or a log line as micro-units until you have proved otherwise.</p>
+    <p><code>seamless-api</code> is the single exception, and it is an exception for a reason: it has
+       <b>no database</b>. There money is a <b>string handled by <code>decimal.js</code></b>, never a
+       float.</p>
+  </div>
+
+  <h3>4.2 Redis, Valkey and Redis Streams</h3>
+
+  <p>Redis is not a cache here. It is the <b>event bus</b>, a lock service, an idempotency ledger and
+     a TTL scheduler, all at once — which is why <a href="#architecture">§03.7</a> treats the stream
+     list as a contract. In production it is a <b>Valkey 8.0.4</b> cluster (instance
+     <code>agent-prod-redis-vm</code>); locally, <code>agent-db</code>'s docker-compose brings Valkey
+     up alongside Postgres.</p>
+
+  <div class="tabs" data-block="tabs" data-auto-island>
+    <div class="tabs-nav" role="tablist">
+      <button role="tab" aria-selected="true">Streams, not Kafka</button>
+      <button role="tab" aria-selected="false">Production numbers</button>
+      <button role="tab" aria-selected="false">The MAXLEN rule</button>
+    </div>
+
+    <div class="tab-panel" role="tabpanel">
+      <p>We deliberated this properly. <code>docs/redis-stream-vs-kafka.html</code> — a Thai-language
+         interactive doc in this same repo — walks through where Redis Streams is used today, a
+         head-to-head comparison, the point at which Kafka would start to pay off, and an
+         implementation plan if we ever move.</p>
+      <p>Its verdict heading is <b>"ไม่คุ้ม ตอนนี้"</b> — <b>"not worth it, for now."</b></p>
+      <p>The streams it weighs are exactly the ones in the §03.7 contract table:
+         <code>bet_payout_stream</code>, <code>daily_checkin_stream</code>, <code>bet_stream</code>,
+         <code>raindrop_refund_stream</code>, <code>lotto_transaction_stream</code>.</p>
+    </div>
+
+    <div class="tab-panel" role="tabpanel" hidden>
+      <p>Measured on production on <b>2026-08-11</b> and written up in
+         <code>bet-aggregator/.claude/rules/redis-model.md</code>. Every stream author is expected to
+         know these before proposing a sizing change.</p>
+      <table>
+        <thead><tr><th>Measurement</th><th>Value</th></tr></thead>
+        <tbody>
+          <tr><td><code>bet_stream</code> produce rate</td><td>~27 entries/s (5,008 entries over 184,246 ms)</td></tr>
+          <tr><td>Resident cost</td><td>~350–450 bytes per entry</td></tr>
+          <tr><td>Instance <code>maxmemory</code></td><td>1.12 GiB</td></tr>
+          <tr><td><code>used_memory</code> / peak</td><td>371 MiB / <b>1.07 GiB = 95.4% of <code>maxmemory</code></b></td></tr>
+          <tr><td><code>maxmemory_policy</code></td><td><code>volatile-lru</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="tab-panel" role="tabpanel" hidden>
+      <p><code>MAXLEN</code> is a <b>consumer-outage runway</b>, and trimming is independent of
+         acknowledgement: once a consumer stalls past the window, undelivered entries are
+         <b>permanently lost</b> and no redelivery recovers them.</p>
+      <table>
+        <thead><tr><th>Setting</th><th>Runway</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td><code>MAXLEN ~ 5000</code></td><td>about 3 minutes</td><td>too short — superseded</td></tr>
+          <tr><td><code>MAXLEN ~ 50000</code></td><td>about 31 minutes, about 20 MB</td><td><b>current</b> — covers a pod restart or a redeploy</td></tr>
+          <tr><td><code>MAXLEN ~ 300000</code></td><td>—</td><td><b>rejected</b>, see below</td></tr>
+        </tbody>
+      </table>
+      <p><code>~ 300000</code> was rejected because <code>bet_stream</code> carries <b>no TTL</b>, so
+         under <code>volatile-lru</code> it is never an eviction candidate. Reaching the ceiling
+         returns <code>OOM command not allowed when used memory &gt; 'maxmemory'</code> to <b>every
+         writer on the shared cluster</b>, not just to that worker.</p>
+      <p>If you genuinely want a longer window: raise <code>maxmemory</code> first, or trim by time
+         with <code>MINID</code> instead of by a fixed count.</p>
+    </div>
+  </div>
+
+  <h3>4.3 Kubernetes, GCP, and how a change reaches production</h3>
+
+  <ul class="facts">
+    <li><b>Cloud:</b> GCP, region <b>asia-southeast1</b> (Singapore), zones <code>-a</code> /
+        <code>-b</code> / <code>-c</code>.</li>
+    <li><b>Registry:</b> <code>asia.gcr.io/core-287413</code> (and
+        <code>asia.gcr.io/agent-384510</code> for one repo).</li>
+    <li><b>Delivery is GitOps.</b> GitLab CI builds the image, then runs
+        <code>kustomize edit set image &lt;APP_NAME&gt;=&lt;FULL_IMAGE_NAME&gt;</code> inside a clone
+        of the GitOps repo
+        <code>gitlab.com/bluepicode/devops/gitops/projects/agent/agent</code> and pushes the commit.
+        <b>ArgoCD</b> picks it up and syncs the cluster. <b>No pipeline applies manifests
+        directly.</b></li>
+    <li><b>CI stages</b> (from <code>agent-webservice/.gitlab-ci.yml</code>): <code>prepare</code> →
+        <code>lint</code> → <code>test</code> → <code>build</code> → <code>codequality</code> →
+        <code>scanner</code> → <code>versioning</code> → <code>deploy</code>. There is a Clippy gate,
+        a container image scan, and a SonarQube code-quality step
+        (<code>sonar-project.properties</code> sits in most repos).</li>
+    <li><b>Batch jobs are Kubernetes indexed Jobs.</b> <code>startup.sh</code> reads
+        <code>JOB_COMPLETION_INDEX</code>, converts it to a hex shard index, and re-exports that
+        shard's <code>AGENT_&lt;HEX&gt;_DB_*</code> variables as the <code>ASS_DB_*</code> the binary
+        reads. A Job with N parallel indices fans out across N shard databases.</li>
+  </ul>
+
+  <table>
+    <caption>Branch → environment</caption>
+    <thead><tr><th>Branch</th><th>Environment</th><th>How</th></tr></thead>
+    <tbody>
+      <tr><td><code>feature/*</code>, <code>fix/*</code></td><td>DEV</td><td>manual deploy job</td></tr>
+      <tr><td><code>develop</code></td><td>DEV</td><td>manual; also auto-deploys to pre-staging</td></tr>
+      <tr><td><code>staging</code>, <code>hotfix/*</code>, <code>release/*</code></td><td>STAGING</td><td><code>staging</code> automatic, the others manual</td></tr>
+      <tr><td><code>main</code></td><td>PROD</td><td><b>manual only</b></td></tr>
+    </tbody>
+  </table>
+
+  <h3>4.4 The four environments</h3>
+
+  <p>There are four, and they are named the same way everywhere — including in the observability
+     adapter's <code>deployment.environment</code> attribute:
+     <b><code>local</code> · <code>dev</code> · <code>staging</code> · <code>prod</code></b>.</p>
+
+  <div class="callout" data-variant="warning" data-block="callout" data-auto-island>
+    <div class="callout-title">The rule that governs every automated run</div>
+    <p><b>Automated runs target <code>local</code>. Staging is an explicit, QA-reserved opt-in
+       (<code>CYPRESS_ENV=staging</code>).</b> Defer to each repo's own default; never hardcode an
+       environment in an agent or a workflow. (Root <code>CLAUDE.md</code>, "Test environment".)</p>
+    <p>Two real nuances you will hit immediately:</p>
+    <ul>
+      <li><code>agent-paotung-cypress</code>'s <code>scripts/dev.sh test</code> <b>forces</b> the
+          local target (localhost:3004 plus the local DB) and ignores the root <code>.env</code>.
+          That matches the rule.</li>
+      <li><code>ofb-backoffice-cypress</code>'s own default is <code>CYPRESS_ENV=staging</code>.
+          "Defer to the repo's default" means you honour that when running it by hand — but an
+          automated run should still pass <code>local</code> unless a QA engineer has opted in
+          deliberately.</li>
+    </ul>
+  </div>
+
+  <h3>4.5 Observability and read-only triage</h3>
+
+  <ul class="facts">
+    <li><b>SigNoz</b>, reached <b>only</b> through <code>scripts/observability/</code>:
+        <code>get-logs.sh</code>, <code>get-trace.sh</code>, <code>find-traces.sh</code>. Never call
+        the SigNoz API directly.</li>
+    <li>Every service emits <b>OpenTelemetry over OTLP</b> plus <b>Sentry</b>.
+        <code>agent-webservice</code> is explicit that this is <b>push-based, so there is no local
+        <code>/metrics</code> scrape endpoint</b>.</li>
+    <li>Filters are structured flags, not free text: <code>--service</code>, <code>--severity</code>,
+        <code>--env</code>, <code>--body-contains</code>, <code>--trace-id</code>. <b>Always pass
+        <code>--env</code></b> — a finding that does not name its environment is meaningless, and
+        omitting it silently mixes production into your evidence.</li>
+    <li>The <code>trace_id</code> ↔ logs link is the spine of a distributed investigation: a trace
+        gives you the span waterfall, and <code>--trace-id</code> on logs gives you every service's
+        lines for that one request. Not every <code>trace_id</code> has a stored waterfall (sampling,
+        logs-only emitters) — an empty trace is expected, not a broken tool.</li>
+    <li>Other read-only triage surfaces: the <code>postgres_main</code> (MAD) and
+        <code>postgres_secondary</code> (ASS) MCP servers, and a <code>redis</code> MCP server. Per
+        ADR-0005, only <b>production</b> access is gated, per person
+        (<code>triage.prod</code>).</li>
+  </ul>
+
+  <div class="callout" data-variant="info" data-block="callout" data-auto-island>
+    <div class="callout-title">Kubernetes triage is read-only, and the cluster enforces it</div>
+    <p>The <code>k8s_triage</code> MCP authenticates by <b>impersonation</b> as
+       <code>k8s-triage@&lt;project&gt;.iam.gserviceaccount.com</code> — no key file exists anywhere
+       — holding the upstream <code>view</code> ClusterRole plus a small generated
+       <code>k8s-triage-extra</code> (nodes, metrics, non-core API groups). <code>view</code> excludes
+       <code>secrets</code>, <code>pods/exec</code> and <code>pods/portforward</code>, so read-only is
+       enforced <b>by the Kubernetes API server</b>, which returns 403 — not by our Python being
+       bug-free.</p>
+    <p>Targets are derived from the kubeconfig context name
+       <code>gke_&lt;project&gt;_&lt;region&gt;_&lt;cluster&gt;</code>; <code>product</code> and
+       <code>env</code> are required on every call and neither is defaulted.</p>
+    <p>⚠️ <code>Bash(kubectl *)</code> and <code>Bash(gcloud *)</code> are <b>denied</b> to agents.
+       Ask a human for <code>!kubectl</code>.</p>
+  </div>
+
+  <h3>4.6 The local development stack</h3>
+
+  <ul class="facts">
+    <li><code>agent-db</code>: <code>docker compose --profile all up -d</code> starts all databases
+        plus the cache, then <code>docker compose -f master.yml up</code> (and
+        <code>shard.yml</code> / <code>lotto.yml</code>) applies the migrations.</li>
+    <li>Rust services run under <code>cargo run</code> or <code>cargo watch -x run</code>, or via each
+        repo's <code>docker-compose.override.yml</code> (<code>Dockerfile.local</code> gives hot
+        reload).</li>
+    <li>Integration tests use <b>testcontainers</b> and require Docker. Several repos need a locally
+        built image <code>ofb/postgres:15.14-locally</code>.</li>
+    <li><code>mock-agency-api</code> stands in for the real agency backend.</li>
+    <li>The workspace's own local-stack runner is <code>.superset/</code> — <code>./aiworks run</code>
+        execs <code>.superset/run.sh</code>. ⚠️ Only <code>.superset/products/example.sh</code> exists
+        on this machine, so <b>no product stack is defined locally yet</b> (see
+        <a href="#open-gaps">§09</a>).</li>
+  </ul>
+
+  <table>
+    <caption>Ports observed across the repos — worth pinning on a sticky note</caption>
+    <thead><tr><th>Port</th><th>What</th></tr></thead>
+    <tbody>
+      <tr><td><code>3000</code></td><td><code>agent-webservice</code> main API</td></tr>
+      <tr><td><code>4000</code></td><td><code>agent-webservice</code> secondary API — <b>and</b> the <code>seamless-api</code> docs mirror</td></tr>
+      <tr><td><code>3001</code></td><td><code>backoffice</code> dev — <b>and</b> <code>mock-agency-api</code>. <b>They collide.</b></td></tr>
+      <tr><td><code>3002</code></td><td><code>front-end</code> dev</td></tr>
+      <tr><td><code>3004</code></td><td><code>paotung-template</code> dev (and the target <code>agent-paotung-cypress</code> forces)</td></tr>
+      <tr><td><code>4001</code></td><td><code>seamless-api</code> test-suite app</td></tr>
+      <tr><td><code>6000</code></td><td><code>crypto-watcher</code> local Postgres</td></tr>
+      <tr><td><code>6006</code></td><td>Storybook for <code>backoffice</code> and <code>paotung-template</code></td></tr>
+      <tr><td><code>6007</code></td><td>Storybook for <code>customization-widget</code></td></tr>
+      <tr><td><code>15432</code> / <code>15433</code></td><td><code>commission-batch</code> test MAD / ASS Postgres</td></tr>
+      <tr><td><code>6379</code></td><td>Redis (the MCP server's target)</td></tr>
+      <tr><td><code>25432</code> / <code>25433</code> / <code>25434</code></td><td>MCP servers: <code>postgres_main</code>, <code>postgres_secondary</code>, SonarQube</td></tr>
+    </tbody>
+  </table>
+</section>

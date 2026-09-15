@@ -1,0 +1,44 @@
+graph LR
+    AWS["agent-webservice"]
+    LOTTO["lotto-service"]
+
+    subgraph Redis["Redis / Valkey — the event bus and cache"]
+        BETTTL["ZSET bet_ttl"]
+        BETKEY["STRING bet:{bet_id}"]
+        BETSTREAM["STREAM bet_stream"]
+        PAYOUT["STREAM bet_payout_stream"]
+        CHECKIN["STREAM daily_checkin_stream"]
+        LOTTOSTREAM["STREAM lotto_transaction_stream"]
+        RAINDROP["STREAM raindrop_refund_stream"]
+        EXPIRY["keyspace expiry __keyevent@0__:expired"]
+    end
+
+    subgraph Workers["Tier 2 — Stream workers"]
+        AGG["bet-aggregator (bet-sub)"]
+        BCS["bet-commission-sub"]
+        CAMP["campaign-sub"]
+        LIVE["live-sub"]
+    end
+
+    AWS -->|"ZADD now+60"| BETTTL
+    AWS -->|"SET"| BETKEY
+    AWS -->|"XADD"| PAYOUT
+    AWS -->|"XADD"| CHECKIN
+    LOTTO -->|"XADD"| LOTTOSTREAM
+    LOTTOSTREAM -->|"consumed by"| AWS
+
+    BETTTL -->|"ZRANGEBYSCORE 0 now"| AGG
+    BETKEY -->|"GET, then DEL"| AGG
+    AGG -->|"XADD MAXLEN ~ 50000"| BETSTREAM
+
+    BETSTREAM -->|"group campaign_sub"| CAMP
+    BETSTREAM -->|"group live_sub"| LIVE
+    PAYOUT -->|"group bet_payout_commission_consumer_group"| BCS
+    PAYOUT -->|"promotion + wheel_of_fortune groups"| CAMP
+    CHECKIN -->|"group daily_checkin"| CAMP
+    EXPIRY -->|"raindrop:* keys"| LIVE
+    LIVE -->|"XADD"| RAINDROP
+    RAINDROP -->|"consumed by"| AWS
+
+    LIVE -->|"publish"| PUBNUB["PubNub realtime / chat"]
+    CAMP -->|"HTTP"| PUSH["Push-notification service"]

@@ -1,0 +1,221 @@
+<section class="doc-section" data-section data-section-id="ecosystem" data-section-title="The ecosystem map — 23 repos in 7 tiers">
+  <h2><span class="num">02</span>The ecosystem map</h2>
+
+  <p class="lead"><b>23 repositories</b>, each an independent clone with its own git history, its own
+     remote and its own <code>CLAUDE.md</code>. They live <i>inside</i> the <code>ai-workspace</code>
+     folder but are git-ignored by it. All remotes are
+     <code>git@gitlab.com:bluepicode/&lt;group&gt;/&lt;name&gt;.git</code>, where <code>&lt;group&gt;</code>
+     is <code>ofb</code> for product repos and <code>qa</code> for test suites.</p>
+
+  <div class="callout" data-variant="warning" data-block="callout" data-auto-island>
+    <div class="callout-title">Know which repo you are in</div>
+    <p>Read a repo's own <code>CLAUDE.md</code> first, and run
+       <code>git rev-parse --show-toplevel</code> before any git operation, so you know which repo you
+       are actually in. Default branch is <code>develop</code> for every repo except <b>game</b> and
+       <b>ofb-k6-loadtests</b>, which are on <code>main</code>.</p>
+  </div>
+
+  <div class="tabs" data-block="tabs" data-auto-island>
+    <div class="tabs-nav">
+      <button aria-selected="true">1 · Core backend</button>
+      <button aria-selected="false">2 · Stream workers</button>
+      <button aria-selected="false">3 · Batch jobs</button>
+      <button aria-selected="false">4 · Frontends</button>
+      <button aria-selected="false">5 · Data &amp; schema</button>
+      <button aria-selected="false">6 · Integration &amp; support</button>
+      <button aria-selected="false">7 · QA suites</button>
+    </div>
+
+    <div class="tab-panel">
+      <h4>Tier 1 — Core backend services (Rust)</h4>
+      <table>
+        <thead><tr><th>Repo</th><th>Role</th><th>Stack</th><th>Talks to</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><b>agent-webservice</b></td>
+            <td>The core HTTP API — effectively the monolith. Serves the customer site, the backoffice, game-aggregator callbacks, payment callbacks and the crypto watcher.</td>
+            <td>Rust 2021, axum 0.6, tokio, mimalloc, sqlx, deadpool-redis, utoipa/OpenAPI, OpenTelemetry OTLP + Sentry</td>
+            <td><b>Reads/writes:</b> MAD + all 16 ASS shards (Postgres), Redis (cache + streams). <b>Calls:</b> AMB / AWC / PGSOFT aggregators, payment providers, the agency API. <b>Called by:</b> <code>front-end</code>, <code>backoffice</code>, aggregators, <code>crypto-watcher</code>, <code>paotung-template</code>. <b>Depends on:</b> the <code>game</code> crate, the <code>agent-db</code> submodule.</td>
+          </tr>
+          <tr>
+            <td><b>lotto-service</b> <span class="muted">(CI app name <code>agent-lotto</code>)</span></td>
+            <td>Player-facing REST API for the <b>lottery</b> platform: auth, wallet, bet placement.</td>
+            <td>Rust 1.90, axum 0.8, sqlx, deadpool-redis, Sentry + OTLP, testcontainers. Hexagonal (port → service → adapter).</td>
+            <td><b>Reads/writes:</b> three Postgres DBs — master (<code>mad</code>), <code>lotto</code>, sharded player DB (<code>ass</code>) — plus Redis. <b>Produces:</b> <code>lotto_transaction_stream</code>. <b>Calls:</b> the external <code>askmelotto</code> provider. <b>Uses:</b> the <code>game</code> crate, the <code>agent-db</code> submodule.</td>
+          </tr>
+          <tr>
+            <td><b>game</b></td>
+            <td>A Rust <b>library crate</b>, not a service: the game catalog (games, providers, categories, statuses) read from Postgres through a Redis cache-aside layer, with a provider-status override.</td>
+            <td>Rust 2021, tokio, sqlx, deadpool-redis, criterion benches. Hexagonal.</td>
+            <td><b>Consumed as an SSH git dependency, pinned by commit,</b> by <code>agent-webservice</code>, <code>live-sub</code> and <code>lotto-service</code>. No runnable binary except its test runner.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="tab-panel" hidden>
+      <h4>Tier 2 — Stream workers / subscribers (Rust, no HTTP surface)</h4>
+      <p>Every one of these is a long-running process with no HTTP server. They are how we got the
+         write path off the monolith's request thread — and, increasingly, off the monolith
+         entirely.</p>
+      <table>
+        <thead><tr><th>Repo</th><th>Role</th><th>Reads</th><th>Writes</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><b>bet-aggregator</b> <span class="muted">(binary <code>bet-sub</code>)</span></td>
+            <td>Polls a Redis sorted set of expired bets, aggregates each bet's stored detail, emits it, cleans up. Owns <b>no</b> database.</td>
+            <td>Redis: <code>ZRANGEBYSCORE bet_ttl 0 &lt;now&gt;</code>, then <code>GET bet:{bet_id}</code></td>
+            <td>Redis: <code>XADD bet_stream MAXLEN ~ 50000</code>, <code>DEL bet:*</code>, <code>ZREM bet_ttl</code> — one pipeline</td>
+          </tr>
+          <tr>
+            <td><b>bet-commission-sub</b> <span class="muted">(image <code>agent-bet-commission-sub</code>)</span></td>
+            <td>Applies <b>turnover and commission</b>. The first vertical extracted out of <code>agent-webservice</code> (OFB-2269).</td>
+            <td>Redis stream <code>bet_payout_stream</code>, consumer group <code>bet_payout_commission_consumer_group</code></td>
+            <td>Sharded Postgres: <code>player.turnover</code>, <code>turnover_commission_log.turnover</code>, <code>bet_commission_log.commission_amount</code> — all <b>accumulating</b></td>
+          </tr>
+          <tr>
+            <td><b>campaign-sub</b> <span class="muted">(image <code>agent-campaign-sub</code>)</span></td>
+            <td>Computes tournament scores, daily check-in progress, and promotion / wheel-of-fortune turnover eligibility.</td>
+            <td>Redis streams <code>bet_stream</code> (group <code>campaign_sub</code>), <code>daily_checkin_stream</code> (group <code>daily_checkin</code>), and <code>bet_payout_stream</code> (promotion + wheel-of-fortune groups)</td>
+            <td>Sharded Postgres; push notifications over HTTP; processed markers + daily-checkin cache in Redis</td>
+          </tr>
+          <tr>
+            <td><b>live-sub</b> <span class="muted">(image <code>agent-live-sub</code>)</span></td>
+            <td>Bridges the live-streaming betting event bus to <b>PubNub</b> realtime channels. Three forever-loops under Tokio (3 worker threads).</td>
+            <td>Redis stream <code>bet_stream</code>; Redis <b>keyspace expiry</b> notifications <code>__keyevent@0__:expired</code> for <code>raindrop:*</code> keys</td>
+            <td>PubNub channels; master + 16 shard Postgres; Redis stream <code>raindrop_refund_stream</code></td>
+          </tr>
+          <tr>
+            <td><b>crypto-watcher</b> <span class="muted">(crate/binary <code>web3</code>, image <code>agent-crypto-watcher</code>)</span></td>
+            <td>Polls an EVM chain (BSC/ETH via a Quicknode RPC + Etherscan/BscScan) for ERC20 transfers into an OFB deposit wallet. Records them <code>PENDING</code>, confirms each with the OFB API, marks <code>SUCCESS</code>/<code>FAIL</code>.</td>
+            <td>The chain; the OFB API</td>
+            <td><b>Its own</b> Postgres, with its own Liquibase changelogs under <code>db/changelog/</code></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="tab-panel" hidden>
+      <h4>Tier 3 — Batch jobs (Rust, one-shot, Kubernetes Jobs)</h4>
+      <p>None of these is a server. Each is a process that runs once and exits, deployed as a
+         <b>Kubernetes indexed Job</b>: <code>startup.sh</code> maps <code>JOB_COMPLETION_INDEX</code>
+         to a shard's DB environment variables, so a Job with N parallel indices fans out across N
+         shard databases.</p>
+      <table>
+        <thead><tr><th>Repo</th><th>Cadence</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td><b>cashback-batch</b> <span class="muted">(binary <code>cashback</code>)</span></td><td><b>Weekly</b></td>
+            <td>Walks every active <b>LOSS</b>-type cashback promotion round for last week's ISO week (<code>Asia/Bangkok</code>). Four idempotent steps, each gated by a completion timestamp on <code>cashback_round</code>: round init → loss calc (<code>cashback_loss</code>) → contribution calc walking the <code>referral</code> tree with level percentages from <code>promotion_detail_cashback</code> (<code>cashback_contribute</code>; rows under 10,000 satang dropped) → summary. Posts a Slack notification when done.</td></tr>
+          <tr><td><b>commission-batch</b> <span class="muted">(binary <code>commission</code>)</span></td><td><b>Monthly</b></td>
+            <td>Charges each agency last month's deposit/withdraw service fees plus per-provider <b>GGR</b> commission: inserts <code>agency_transaction</code> rows and debits <code>agency_wallet</code>. Uses both MAD and ASS. Slack summary when <code>ENVIRONMENT=prod</code>.</td></tr>
+          <tr><td><b>turnover-commission-batch</b></td><td><b>Daily</b></td>
+            <td>Pays <b>turnover-based Player Commission</b> — cashback on yesterday's wagering, credited up the referral tree to <b>3 levels</b>. Sole writer of <code>turnover_commission_round</code>, <code>turnover_commission_contribute</code> and <code>turnover_commission_summary.amount</code>; <code>agent-webservice</code> only feeds the daily <code>turnover_commission_log</code> and lets players claim summaries. The loss-base twin of <code>cashback-batch</code>.</td></tr>
+        </tbody>
+      </table>
+      <div class="callout" data-variant="danger" data-block="callout" data-auto-island>
+        <div class="callout-title">⚠️ Three loaded guns in this tier</div>
+        <p><code>commission-batch</code>'s README says it plainly: <i>never</i> <code>cargo run</code>
+           the <code>commission</code> binary against a real database — it mutates wallets
+           immediately. <code>turnover-commission-batch</code> is the same: a bare
+           <code>cargo run</code> executes the real batch against <code>ASS_DB_*</code> with no
+           dry-run and no target-date flag. And
+           <code>turnover-commission-batch/docs/player-commission-turnover-as-is.md</code> records the
+           known gaps in its own behaviour — <b>double-pay risk, no backfill, a hard-coded Slack
+           webhook</b>. Read that file before you touch it.</p>
+      </div>
+    </div>
+
+    <div class="tab-panel" hidden>
+      <h4>Tier 4 — Frontends (Next.js / React / TypeScript)</h4>
+      <table>
+        <thead><tr><th>Repo</th><th>Role</th><th>Stack</th><th>Notable</th></tr></thead>
+        <tbody>
+          <tr><td><b>front-end</b></td><td>The <b>OhanaBet</b> player site.</td>
+            <td>Next.js 14.2 App Router, React 18.3, TS 5.1 (<code>strict</code>, <code>noImplicitAny: false</code>), Tailwind 3 + DaisyUI 4, axios, PubNub, Livepeer, React Context, pnpm/Node 22.14</td>
+            <td>Dev on <b>:3002</b>. Multi-tenant: site/agency resolved per request from the <b><code>host</code> header</b>. Client components carry <code>'use client'</code> <b>and</b> a <code>*.client.tsx</code> suffix. <code>pnpm lint</code> is <b>the only quality gate — no test framework</b>.</td></tr>
+          <tr><td><b>backoffice</b></td><td>Admin dashboard where agents and admins manage their sites: deposits, transfers, reconcile, promotions, site customization. Thai-first UI.</td>
+            <td>Next.js 14 App Router, React 18, TS strict, Tailwind + daisyUI, Slate, Recharts, dnd-kit</td>
+            <td>Dev on <b>:3001</b>. Cookie-based JWT decoded in layouts to gate menus by role/permission enums. Bulletproof React + MVVM. <b>No unit-test runner — Storybook (:6006) with <code>play</code> functions + MSW is the component-testing surface.</b></td></tr>
+          <tr><td><b>paotung-template</b></td><td>Multi-tenant white-label <b>PWA</b> for the lotto/casino platform.</td>
+            <td>Next.js 16, React 19, TS strict, Tailwind v4, MUI v7 + Emotion, <b>Zustand</b>, axios, MSW, Storybook 10, <b>Jest</b>. pnpm 10 workspace + Turborepo.</td>
+            <td>Dev on <b>:3004</b>, Storybook :6006. Per-host site/theme resolution at request time (<code>src/proxy.ts</code> → <code>src/api/site-service.ts</code>); a closed site redirects to <code>/maintenance</code>. Consumes <code>customization-widget</code> as a <b>git submodule</b> at <code>packages/customization-widget</code>. ⚠️ Husky pre-commit runs lint-staged <b>and a full <code>pnpm build</code></b>.</td></tr>
+          <tr><td><b>customization-widget</b></td><td>A React component <b>library</b>, not an app: configurable UI components rendered from backend JSON config, themed per brand (<code>OHANA</code>, <code>PAOTUNG</code>).</td>
+            <td>Next.js 16, React 19 (peer), TS 5 strict, Tailwind v4, Storybook 10</td>
+            <td><b>No build step</b> — <code>main</code>/<code>types</code>/<code>exports</code> all point at <code>src/index.ts</code> and <code>pnpm build</code> is a no-op. <b>Storybook on :6007 is the entire dev loop.</b> No test runner: verify with <code>pnpm check-types</code>, <code>pnpm lint</code>, Storybook. ESLint enforces that a feature never imports another feature and shared layers never import features.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="tab-panel" hidden>
+      <h4>Tier 5 — Data and schema</h4>
+      <table>
+        <thead><tr><th>Repo</th><th>Role</th></tr></thead>
+        <tbody>
+          <tr><td><b>agent-db</b></td>
+            <td>The <b>schema-migration repo</b>. <b>No application code</b> — Liquibase 4.33.0 formatted-SQL changesets, DB config, and the local/CI tooling that applies them. PostgreSQL 15.14 + 17.7 with the <b><code>pg_partman</code></b> extension, built from its own <code>Dockerfile</code>; <b>Valkey</b> as the cache in the local stack. Three database families: <b>master-agent</b>, <b>master-lotto</b>, <b>shard</b> (16 sharded DBs). Consumed as a <b>git submodule</b> by <code>agent-webservice</code>, <code>game</code>, <code>lotto-service</code>, <code>commission-batch</code> and <code>bet-commission-sub</code>.</td></tr>
+        </tbody>
+      </table>
+      <div class="callout" data-variant="warning" data-block="callout" data-auto-island>
+        <div class="callout-title">Two agent-db conventions that will bite you on day one</div>
+        <ol>
+          <li><b>Liquibase history is immutable.</b> Never edit an applied changeset — add a new one.</li>
+          <li><b>The file name is the ticket's Fix Version.</b> <code>v7.10.4</code> →
+              <code>release7.10.4.sql</code> (appending to it if it already exists), or
+              <code>OFB-&lt;n&gt;.sql</code> when the ticket carries no Fix Version. A <b>new</b> file
+              must also <b>append an <code>include:</code></b> to that family's <code>main.yml</code> —
+              the order of that list <i>is</i> the apply order. Every changeset needs a
+              <code>-- changeset &lt;author&gt;:&lt;id&gt;</code> line and a <code>-- rollback</code> line.</li>
+        </ol>
+      </div>
+    </div>
+
+    <div class="tab-panel" hidden>
+      <h4>Tier 6 — Integration and developer support</h4>
+      <table>
+        <thead><tr><th>Repo</th><th>Role</th></tr></thead>
+        <tbody>
+          <tr><td><b>seamless-api</b></td>
+            <td><b>Two independent apps in one repo</b>, shipped as a single Docker image whose role is picked at startup by <code>entrypoint.sh</code> and <code>$ROLE</code>. (1) <b>Docs mirror</b> (<code>scraper/</code> + <code>server/</code>) — a Node/Express static mirror of <code>doc.ambsuperapi.com</code>, port <b>4000</b>, role <code>docs</code> (the default). (2) <b>API test suite</b> (<code>app/</code>) — a Next.js 14 app that runs scenario-based integration tests against the <b>AMB merchant callback flow for Package S agencies</b>, port <b>4001</b>, role <code>app</code>. No database. Money is always a <b>string → <code>decimal.js</code></b>, never a float.</td></tr>
+          <tr><td><b>mock-agency-api</b></td>
+            <td>A <b>Mockoon</b> mock of the agency API that <code>agent-webservice</code> calls, so it can run locally and in CI without the real backend. <b>No application code</b> — the whole mock is one file, <code>mock-agency-api.json</code>, served on port <b>3001</b>. Endpoints: <code>GET /health</code>, <code>POST /checkBalance</code>, <code>/placeBets</code>, <code>/cancelBets</code>, <code>/settleBets</code>, <code>/adjustBalance</code>, <code>/adjustBets</code>, <code>/rollback</code>, plus an always-slow <code>/slowAgent/checkBalance</code>. The scenario is selected by the request-body <code>id</code> (bet endpoints, convention <code>{endpoint}-test-{code}-{n}</code>) or a <code>?simulate=…</code> query param. <b><code>README.md</code> is the endpoint spec.</b></td></tr>
+          <tr><td><b>dev-script</b></td>
+            <td>Ad-hoc troubleshooting and utility scripts — <b>not an application</b>: no <code>package.json</code>, no build, no test suite. <code>pg-tshoot/</code> holds parameterized Postgres SQL split by database (<code>ass/</code> via the <code>postgres_secondary</code> MCP, <code>mad/</code> via <code>postgres_main</code>); every script wraps itself in <code>begin; … rollback;</code> so it inspects safely and never commits. <code>get-amb-raw-request/</code>, <code>retry-amb-callback/</code> and <code>get-amb-bet-detail/</code> rebuild and replay the raw callbacks AMB logged. ⚠️ The Postgres MCP servers can point at <b>production</b> — the begin/rollback wrapper is the safety net; keep it.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="tab-panel" hidden>
+      <h4>Tier 7 — QA suites (the <code>qa/</code> GitLab subgroup)</h4>
+      <table>
+        <thead><tr><th>Repo</th><th>Role</th><th>Stack</th></tr></thead>
+        <tbody>
+          <tr><td><b>agent-ofb-cypress</b></td><td>Cypress E2E <b>+ Newman API</b> suite for the OFB player site. GitLab-CI driven, results posted to Slack.</td>
+            <td>Cypress 12/13, Node, <code>pg</code> + <code>redis</code> clients wired into Cypress tasks for direct DB/cache assertions, puppeteer, axios, Newman</td></tr>
+          <tr><td><b>agent-paotung-cypress</b></td><td>Cypress E2E suite (<b>Page Object Model</b>) for the Paotung/OneForBet site. Thai UI at a <b>mobile viewport 390×844</b>, with direct Postgres assertions.</td>
+            <td>Cypress <b>12.17.4 pinned</b>, cypress-grep, cypress-mochawesome-reporter, cypress-xpath, <code>pg</code></td></tr>
+          <tr><td><b>ofb-backoffice-cypress</b></td><td>Cypress <b>+ Newman</b> suite for the OFB back-office. Thai UI, so assertions match Thai strings.</td>
+            <td>Cypress 14, cypress-xpath, <code>@4tw/cypress-drag-drop</code>, <code>pg</code>, mochawesome, Newman, Node 22. Cypress Cloud <code>projectId: 37grqf</code></td></tr>
+          <tr><td><b>ofb-k6-loadtests</b></td><td><b>k6</b> load/performance suite for the backend (<code>agent-webservice</code>, <code>lotto-service</code>).</td>
+            <td>k6 v1.1.0+ as a <b>prebuilt binary checked into the repo</b> (<code>./k6</code>), extended via <b>xk6</b> with <code>xk6-faker</code> and <code>xk6-file</code>. Scripts are plain ES-module JS run by k6's own runtime — <b>not Node</b>; <code>go.mod</code> exists only to pin the xk6 build's Go toolchain</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <h3>Repos we could not fully characterize</h3>
+  <p>Being honest about the edges:</p>
+  <ul>
+    <li><b><code>seamless-api/gate/</code></b> — a directory that appeared empty on this checkout. Its
+        purpose is not stated in the repo's <code>CLAUDE.md</code>. Ask before assuming.</li>
+    <li><b><code>seamless-api/k8s/</code></b> — contains only a README here; the actual manifests are
+        presumably in the GitOps repo. <span class="inferred">(inferred)</span></li>
+    <li><b><code>bet-aggregator</code>, <code>cashback-batch</code>, <code>crypto-watcher</code></b> —
+        each states in its own <code>CLAUDE.md</code> that it has <b>no test suite at all</b>. That is
+        a fact about the repo, not a gap in this document.</li>
+    <li><b>Port collision:</b> <code>backoffice</code> dev and <code>mock-agency-api</code> both claim
+        <b>:3001</b>, so you cannot run both on defaults at once. The config declares the resolution
+        as a known false red: <code>scripts/dev.sh test</code> reporting <i>"mock did not become
+        ready"</i> usually means the port is taken — check <code>lsof -nP -iTCP:3001</code> and re-run
+        with <code>DEV_PORT=&lt;free port&gt;</code>.</li>
+  </ul>
+</section>

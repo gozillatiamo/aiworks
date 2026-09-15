@@ -1,0 +1,365 @@
+<section class="doc-section" data-section data-section-id="pipeline" data-section-title="How we work — the agent-assisted delivery pipeline">
+  <h2><span class="num">05</span>How we work</h2>
+
+  <p class="lead">This is the part most likely to surprise you. We do not simply "use AI to write some
+     code". The delivery pipeline itself is a <b>workflow with gates, a ledger, budgets and recorded
+     failures</b>, and it is documented as rigorously as the product. The rules below are not style
+     preferences — several of them exist because a specific failure happened and was written up as an
+     ADR. Each rule names its source file so you can go deeper.</p>
+
+  <h3>5.1 The rule that comes before everything: go through the adapters</h3>
+
+  <p>Every conversation with an external provider happens through a script in this workspace.</p>
+
+  <table>
+    <caption>The provider adapters</caption>
+    <thead><tr><th>Adapter</th><th>Provider</th><th>Examples</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>scripts/vcs/</code></td><td>GitLab merge requests</td>
+        <td><code>open-pr.sh</code>, <code>pr-approve.sh</code>, <code>pr-comment.sh</code>,
+            <code>pr-comments.sh</code>, <code>pr-threads.sh</code>,
+            <code>pr-resolve-thread.sh</code>, <code>pr-view.sh</code>, <code>merge-pr.sh</code>,
+            <code>close-pr.sh</code>, <code>retarget-pr.sh</code>, <code>update-pr.sh</code>,
+            <code>list-prs.sh</code>, <code>find-prs.sh</code>, <code>default-branch.sh</code>,
+            <code>upload-media.sh</code></td>
+      </tr>
+      <tr>
+        <td><code>scripts/tracker/</code></td><td>Jira tickets</td>
+        <td><code>upsert-ticket-details.sh</code>, <code>upsert-ticket-comment.sh</code>,
+            <code>get-ticket-details.sh</code>, <code>get-ticket-comments.sh</code>,
+            <code>find-tickets.sh</code>, <code>add-ticket-attachment.sh</code>,
+            <code>get-ticket-attachments.sh</code>, and more</td>
+      </tr>
+      <tr>
+        <td><code>scripts/notify/</code></td><td>Slack</td>
+        <td>A single send script posts the message; the same script retracts one when given the
+            permalink of a message it already posted.</td>
+      </tr>
+      <tr>
+        <td><code>scripts/observability/</code></td><td>SigNoz</td>
+        <td><code>get-logs.sh</code>, <code>get-trace.sh</code>, <code>find-traces.sh</code></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout" data-variant="danger" data-block="callout" data-auto-island>
+    <div class="callout-title">Never the provider directly — and run a writer bare</div>
+    <p><b>Never <code>gh</code>, <code>glab</code>, the Jira UI or API, the Slack API, or the SigNoz
+       API directly.</b> The adapters are what make a provider swap a config change instead of a
+       rewrite, and what make every write auditable.</p>
+    <p>⚠️ <b>Run a writer bare.</b> No pipe, no <code>&amp;&amp;</code>, no <code>;</code>, no
+       <code>$( )</code>, no heredoc. The permission allow-rules match the <b>whole command
+       string</b>, so a compound command matches nothing, falls through to the classifier, and is
+       denied <b>silently</b>. Readers and <code>--dry-run</code> pipe freely.
+       (<code>pretool-adapter-pipe-guard.sh</code> enforces this.)</p>
+  </div>
+
+  <h3>5.2 The ticket lifecycle</h3>
+
+  <p>Tickets are Jira issues with the prefix <code>OFB-</code>, on
+     <code>bluepi.atlassian.net</code> — declared in <code>workspace.config.yaml</code> under
+     <code>tracker:</code>. The lifecycle is driven by the workflow, not by individual agents.</p>
+
+  <table>
+    <caption>Who moves a ticket, and when</caption>
+    <thead><tr><th>Milestone</th><th>Status the workflow sets</th><th>Who</th></tr></thead>
+    <tbody>
+      <tr><td>Ticket created</td><td><b>TO DO</b></td><td>a human or the product-owner role</td></tr>
+      <tr><td>Kickoff begins</td><td><b>IN PROGRESS</b></td><td>the workflow, once</td></tr>
+      <tr><td>All repos built, reviewed and approved</td><td><b>READY TO MERGE</b> → <b>READY TO TEST</b></td><td>the workflow, once</td></tr>
+      <tr><td>Cross-repo test-suite gate running (pre-merge)</td><td><b>TESTING</b></td><td>the workflow, once</td></tr>
+      <tr><td>Merged and distributed</td><td><b>DONE</b></td><td>the workflow, once</td></tr>
+    </tbody>
+  </table>
+
+  <p><b>The dev-cycle workflow owns the ticket status</b>, because one ticket is shared by every repo
+     it touches. It moves the status <b>forward only</b>, once per aggregate milestone, so a
+     multi-repo ticket cannot thrash its own board column. <b>CODE REVIEW</b> is carried on the board
+     for humans but is not driven by the workflow. All seven status names above are the literal values
+     from <code>tracker.statuses</code>.</p>
+
+  <div class="callout" data-variant="info" data-block="callout" data-auto-island>
+    <div class="callout-title">A ticket is a record, not a transcript — ADR-0026</div>
+    <p>Everything a run writes onto a ticket is <b>one durable record per (kind, repo),
+       upserted</b> — never a new comment per run. A ticket carries the current state of the work, not
+       the history of the runs that produced it. This is why the test-report comment is keyed by a
+       <code>[test-report - &lt;repo&gt;]</code> marker and edited in place.</p>
+    <p class="muted">Source: <code>docs/adr/0026-a-ticket-is-a-record-not-a-transcript.md</code>,
+       <code>docs/agents/issue-tracker.md</code>.</p>
+  </div>
+
+  <h3>5.3 The dev-cycle</h3>
+
+  <p>One command takes a ticket through the whole cycle. These are its phases, in order, from
+     <code>.claude/workflows/src/dev-cycle.js</code>.</p>
+
+  {{DIAGRAM:d7}}
+
+  <ul class="facts">
+    <li><b>Scope</b> — decide which repos this ticket touches, and record the <b>base branch</b> per
+        repo.</li>
+    <li><b>Kickoff</b> — resolve and classify the ticket, move it to <code>in_progress</code>, create
+        the branch.</li>
+    <li><b>Build</b> — fans out, one pipeline per repo, in waves. A repo's <b><code>kind</code></b>
+        decides the chain: a <b>code repo</b> is planned by <code>development-planner</code> and built
+        by <code>developer</code>, then goes through the review gates; a <b><code>kind:
+        test-suite</code></b> repo is planned by <code>qa-planner</code> and built by
+        <code>qa-runner</code>, and has <b>no code-review phase at all</b>.</li>
+    <li><b>Review gates</b> — <code>[gate:review]</code> (code-reviewer), <code>[gate:guard]</code>
+        (guardian-engineer, security), <code>[gate:perf]</code> (performance-engineer).</li>
+    <li><b>Test suite</b> — the cross-repo gate: every scoped test-suite repo's gate fans out in
+        parallel.</li>
+    <li><b>Merge → Distribute → Summary → Notify.</b></li>
+  </ul>
+
+  <p>Three structural rules about who does what, and about what the run remembers:</p>
+
+  <ul>
+    <li><b>The orchestrating session orchestrates and never implements</b> (ADR-0019). A run that
+        ended blocked was once followed, in the same session, by the orchestrator making 17 edits
+        inside product repos and hand-writing 8 run-state rows. None of it was checkpointed or
+        reviewed. That is now forbidden.
+        <span class="muted">(<code>docs/adr/0019-the-dev-cycle-session-orchestrates-never-implements.md</code>)</span></li>
+    <li><b>The run keeps its own state</b> (ADR-0018): per-repo milestones in
+        <code>agent_logs/&lt;KEY&gt;-dev-cycle-state/&lt;repo&gt;-&lt;milestone&gt;.json</code>, one
+        file per checkpoint, at the workspace root, never committed.
+        <span class="muted">(<code>docs/adr/0018-dev-cycle-keeps-its-own-run-state.md</code>)</span></li>
+    <li><b>The run's base branch is state, not an argument</b> (ADR-0025). It is recorded per repo,
+        authoritative on resume, moved only by <code>--accept-base-change</code>, and the forge's own
+        <code>target_branch</code> is asserted against it. This ADR exists because one four-repo
+        ticket cost <b>seven invocations, about two days and five human interventions</b> when a
+        requested base was passed as free text and silently discarded.
+        <span class="muted">(<code>docs/adr/0025-the-runs-base-is-state-and-the-pr-is-asserted-against-it.md</code>,
+        <code>docs/agents/workflow-resume.md</code>)</span></li>
+  </ul>
+
+  <h3>5.4 The review ledger — a finding is raised once</h3>
+
+  <p>Read <code>docs/agents/review-ledger.md</code> in full before your first review. The short
+     version:</p>
+
+  <ol>
+    <li><b>A gate gets one complete pass over a change.</b> Everything after it is a
+        <b>re-visit</b>: the same gate confirming its <i>own</i> findings are addressed, raising
+        nothing new. This holds per round <b>and across runs</b> — a workflow re-run is not a second
+        first review.</li>
+    <li><b>The threads are the finding set.</b> Findings live as PR/MR review threads (file, line,
+        body, resolved-state), read with <code>scripts/vcs/pr-threads.sh &lt;number&gt;</code> — run
+        it <b>from inside the repo</b>, because the adapter resolves the project from your working
+        directory, not from the number. There is deliberately no JSON copy of the finding text; it
+        would go stale the moment someone edited a comment.</li>
+    <li><b>Every comment is prefixed with its gate</b> — <code>[gate:review]</code>,
+        <code>[gate:guard]</code>, <code>[gate:perf]</code> — before any other prefix. All gates post
+        through the same adapter token, so the forge shows one author for all of them; the tag is the
+        only thing that still says whose finding a thread was, once the process that wrote it is gone.
+        <b>An untagged comment is an orphan no re-visit will pick up.</b></li>
+    <li><b>A pass ends in the forge's own approve tick</b>, posted with
+        <code>scripts/vcs/pr-approve.sh &lt;num&gt; --body "&lt;the verdict&gt;"</code>, with a verdict
+        line naming the suite that proved it. Not a comment saying it passed — the host-level marker.
+        <i>An approval that cannot point at a test result is the failure the green gate exists to
+        prevent.</i></li>
+    <li><b>The gate never ticks it; the orchestrator does</b> (<code>NO_SELF_APPROVE</code>). A gate
+        that reports is an instrument; a gate that approves is an authority. See ADR-0022 — <i>the run
+        ticks its own approval; the merge stays human.</i></li>
+    <li><b>The bar is ticket-wide.</b> Zero unresolved must-fix at every gate on every repo, plus a
+        green receipt per repo. Anything less ticks <b>nothing anywhere</b> — not even a repo that
+        came back clean, because a ticket's repos are usually ship-order-coupled and approving one
+        alone reads as "mergeable on its own". <b>The absence of a tick <i>is</i> the
+        changes-requested signal.</b></li>
+    <li><b>Ticked ⇒ frozen whole.</b> The one thing that re-opens a frozen gate is an unresolved
+        <code>Human:</code> directive — and that is a <i>re-visit</i>, never a re-review.</li>
+  </ol>
+
+  <h3>5.5 The loop does not halt on a finding — and that is not the same as passing</h3>
+
+  <p>ADR-0027 (the review loop) and ADR-0028 (the test-suite gate) share one spine.</p>
+
+  <ul class="facts">
+    <li>Every condition that used to stop the loop mid-run — a fix-caused regression, a stall, an
+        unrunnable suite, a cross-repo gap, a red whose fix its scoped check never cleared, a standing
+        load regression — is now a <b>must-fix with its own attempt budget</b>.</li>
+    <li>What a budget cannot close is <b>RECORDED</b> on one shared blocking list.</li>
+    <li><b>A recorded item is not a pass.</b> It keeps its repo out of <code>ready</code>; because the
+        approval tick is ticket-wide, nothing is approved anywhere and nothing merges. A green suite
+        carrying a recorded item still reads as <code>test-suite-unresolved</code>.</li>
+    <li><code>review.max_rounds</code> is the only terminal bound left.</li>
+    <li><b>A stall changes the attempt, not just the count.</b> The same finding set surviving a fix
+        round with no new commit escalates the next brief rather than repeating it. And "I believe
+        there is nothing to change" is a claim about the <i>finding</i>, so it belongs on the
+        finding's thread — an answered thread is a real outcome; <b>silence reads as a stall</b>.</li>
+    <li>There is exactly one sanctioned way to end a condition's attempts early:
+        <code>cannot_fix[]</code>, refused unless it carries both the evidence (a command and its exit
+        code, or the number) and what was ruled out first.</li>
+  </ul>
+
+  <p>ADR-0029 closes the matching gap one level up: a repo that is only <code>review-unresolved</code>
+     <b>still gets the test-suite gate</b>, in <b>advisory</b> mode — full triage and fixes, but no
+     approve tick, no ticket move, no run-state row, and the run still ends on the unresolved repo.</p>
+
+  <div class="callout" data-variant="tip" data-block="callout" data-auto-island>
+    <div class="callout-title">Before you ask why a run stopped</div>
+    <p><code>docs/agents/run-endings.md</code> is the complete list of ways a run can end. Budget
+       exhaustion is meant to be close to the only real <i>stop</i>; every other path either finishes,
+       waits on a person's decision, or worked to a bound and recorded what it could not close.
+       <b>Raising the token budget fixes only the ending that names it.</b></p>
+  </div>
+
+  <h3>5.6 The test-suite gate never fails open</h3>
+
+  <p>From <code>docs/agents/loadtest-gate.md</code>, and it applies to <b>every</b> test-suite gate,
+     not just load ones:</p>
+
+  <blockquote>
+    <p>A verdict is only worth its evidence. The gate must return a <b>receipt</b> — the exact command
+       it ran, the exit code, the runner's own summary line — and a <b>second agent independently
+       reads the ticket</b> looking for the result comment. If either check comes up empty the gate is
+       recorded as <b>not run</b>, not as a pass, and nothing merges
+       (<code>test-suite-unverified</code>).</p>
+  </blockquote>
+
+  <p>This is not hypothetical: a run once reported <code>passed: true</code> having executed nothing,
+     and no result ever reached the ticket. <b>A self-report cannot audit itself.</b></p>
+
+  <p>Since ADR-0028, "not run" is <b>worked before it is recorded</b>: re-briefing the runner is only
+     the first repair; every attempt after that sends a <b>developer</b> at the harness, the candidate
+     stack, or a missing data precondition.</p>
+
+  <h3>5.7 The load-test gate — green is only half a verdict</h3>
+
+  <p>A functional suite asks <i>does it still work</i>. A load suite asks <i>how fast, at what error
+     rate, at what throughput</i> — and those are numbers, so "the suite is green" is not a verdict
+     about them. A change can pass every k6 threshold and still make the system measurably slower.</p>
+
+  <p>So a <code>suite_kind: load</code> repo must <b>also beat its own base branch, against a measured
+     noise floor</b>:</p>
+
+  <ol>
+    <li><b>Noise floor</b> — the base build is run <code>noise_runs</code> times; the spread between
+        those runs is what this environment can resolve.</li>
+    <li><b>Effective threshold</b> per metric = <code>max(tolerance_pct, noise floor)</code>. A
+        jittery machine widens its own bar; it cannot manufacture a regression.</li>
+    <li><b>Ceiling</b> — if the floor exceeds
+        <code>tolerance_pct × noise_ceiling_multiple</code>, the environment is too coarse to judge
+        the change at all.</li>
+  </ol>
+
+  <table>
+    <caption>The three load-gate verdicts</caption>
+    <thead><tr><th>Verdict</th><th>Meaning</th><th>Effect</th></tr></thead>
+    <tbody>
+      <tr><td><code>pass</code></td><td>every tracked metric is equal-or-better, inside its threshold</td><td>proceeds to Merge</td></tr>
+      <tr><td><code>fail</code></td><td>a metric degraded past its threshold, on an environment precise enough to say so</td><td>attribution, then the fix loop, then halt</td></tr>
+      <tr><td><code>unavailable</code></td><td>the noise floor is wider than the effect — no honest verdict exists</td><td>loud-skip: a banner in the summary, the run continues</td></tr>
+    </tbody>
+  </table>
+
+  <p><code>unavailable</code> is the load-bearing piece. On the run that motivated this gate,
+     <b>four percentiles moved between −21% and +75% with no code difference at all.</b> A strict rule
+     would have blocked a good change on host jitter.</p>
+
+  <p>Default metrics: every trend metric's <code>p(95)</code> and <code>p(99)</code> (lower is
+     better), rate/counter metrics such as <code>http_req_failed</code> (lower is better), and
+     <code>iterations</code> / <code>http_reqs</code> (higher is better).</p>
+
+  <div class="callout" data-variant="danger" data-block="callout" data-auto-island>
+    <div class="callout-title">A green suite with a failed load verdict writes no run-state row</div>
+    <p>⚠️ <code>passed: true</code> with <code>loadtest.verdict: fail</code> is <b>not</b> a pass, and
+       in particular writes <b>no</b> run-state row — a row there would tell the next invocation the
+       gate is already proven, so it would skip the comparison and merge a candidate nobody measured.
+       That happened; closing it is part of ADR-0028.</p>
+  </div>
+
+  <h3>5.8 <code>Human:</code> — the blocking directive</h3>
+
+  <p>From <code>docs/agents/human-review.md</code>. A <code>Human:</code> comment lives in <b>PR/MR
+     review threads only</b> — never on a ticket, never in code. <code>pr-threads.sh</code> lists them
+     as <code>● thread=&lt;id&gt;  [unresolved|resolved]  &lt;path&gt;:&lt;line&gt;
+     (&lt;author&gt;)</code> plus the body.</p>
+
+  <p>There are <b>two kinds</b>, and telling them apart is the whole skill.</p>
+
+  <table>
+    <caption>Directive versus disposition</caption>
+    <thead><tr><th></th><th>Directive</th><th>Disposition</th></tr></thead>
+    <tbody>
+      <tr><td><b>Sits in</b></td><td>a thread the <b>human opened</b></td><td>a <b>reply</b> on a thread an <b>agent</b> opened</td></tr>
+      <tr><td><b>Says</b></td><td>"change this"</td><td>"accepted" · "not a fix — this belongs to &lt;role&gt;" · "deferred, tracked elsewhere"</td></tr>
+      <tr><td><b>What happens</b></td><td>route + fix + reply + resolve</td><td><b>nothing to the code</b> — record it, and count that must-fix as <b>cleared</b></td></tr>
+    </tbody>
+  </table>
+
+  <ul class="facts">
+    <li>A <b>directive outranks every agent-reviewer comment</b>, jumps the developer's FIFO queue, is
+        always a must-fix regardless of <code>review.level</code>, and the merge/Done gate cannot pass
+        while one is unresolved.</li>
+    <li>A <b>disposition closes the finding for gate purposes</b> — even when the work it hands off
+        has not landed yet. Carry that outstanding work forward as a <b>stated condition</b> on the
+        approval, the ticket and the chat summary (a merge-order warning, a named owner), never as a
+        blocker on the MR a human just cleared.</li>
+    <li><b>When a human resolves a thread and writes nothing</b>, silence is not a directive and it is
+        not yours to overturn. <b>Never re-open a thread a human resolved.</b> Note the gap once, in
+        your verdict, and let the gate pass.</li>
+    <li><b>Three ways a directive gets picked up:</b> <code>/apply-human-review</code> directly; a
+        repo still in review this run; or a plain <code>dev-cycle</code> re-run over an
+        already-settled repo — the run asks the forge one read-only question before skipping, and an
+        unanswered question is not a clean bill of health.</li>
+    <li><b>The one residual gap:</b> a repo with <b>no reviewers</b> — a test-suite/QA repo — has no
+        review path at all, so nothing there probes for directives. <b>A <code>Human:</code> directive
+        on a QA MR needs <code>/apply-human-review</code>.</b></li>
+  </ul>
+
+  <details>
+    <summary>Worked example — APP-2242, a disposition handled correctly</summary>
+    <p>A wire-contract break left 9 stale Newman assertions in a different repo that had no branch
+       yet. The developer replied <code>Human: this is a task for QA</code> and resolved the thread.
+       Correct handling: the finding is cleared, <b>both MRs are approved and the ticket
+       advances</b>, and the un-landed Newman fix survives as
+       "⚠️ merge order — do not merge before the QA-suite MR".</p>
+  </details>
+
+  <h3>5.9 Plan and report artifacts</h3>
+
+  <p>One plan per touched repo, inside that repo, and <b>never committed</b> —
+     <code>agent_logs/</code> is gitignored everywhere.</p>
+
+  <table>
+    <caption>Where each artifact lives</caption>
+    <thead><tr><th>Artifact</th><th>Path</th></tr></thead>
+    <tbody>
+      <tr><td>Plan, code repo</td><td><code>&lt;repo&gt;/agent_logs/development-planner/&lt;KEY&gt;-&lt;repo&gt;-plan.md</code></td></tr>
+      <tr><td>Plan, test-suite repo</td><td><code>&lt;repo&gt;/agent_logs/&lt;KEY&gt;-automation-plan.md</code></td></tr>
+      <tr><td>Test cases</td><td><code>&lt;repo&gt;/agent_logs/&lt;KEY&gt;-testcases.md</code></td></tr>
+      <tr><td>Logged bugs</td><td><code>&lt;repo&gt;/agent_logs/&lt;KEY&gt;-bugs.md</code></td></tr>
+      <tr><td>Run report</td><td><code>&lt;repo&gt;/agent_logs/&lt;KEY&gt;-report.md</code></td></tr>
+      <tr><td>Production case file</td><td><code>&lt;script-repo&gt;/agent_logs/&lt;CASE&gt;-report.md</code></td></tr>
+      <tr><td>dev-cycle run state</td><td><code>&lt;workspace-root&gt;/agent_logs/&lt;KEY&gt;-dev-cycle-state/&lt;repo&gt;-&lt;milestone&gt;.json</code></td></tr>
+    </tbody>
+  </table>
+
+  <p>A <b><code>development-planner</code> writing into a test-suite repo is a routing mistake</b>:
+     the file may sit at the right path, but it will be a developer-shaped slice list where
+     <code>qa-runner</code> expects Page Objects, specs and selectors.</p>
+
+  <h3>5.10 Context handoff — why an agent sometimes hands off to itself</h3>
+
+  <p>ADR-0037, amending ADR-0034. <b>Subagents only, never the main session.</b> At 140k tokens a hook
+     <i>demands</i> a handoff document the agent writes for itself, then after a 20-call grace window
+     <b>seals</b> it — every tool call denied, so returning is the only move. Its spawner then
+     <b>relays</b> that document into a fresh agent, up to 5 times per step, before the partial stands.
+     If you see an agent produce a handoff file and stop, <b>that is the system working, not a
+     crash</b>.
+     <span class="muted">(<code>docs/agents/context-handoff.md</code>,
+     <code>docs/adr/0037-a-sealed-subagent-is-relayed-not-continued.md</code>)</span></p>
+
+  <h3>5.11 Notifications</h3>
+
+  <ul class="facts">
+    <li><b>Ticket work — auto-post, never ask.</b> When a workflow's code-review or ship step
+        completes for a ticket (the PR/MR carries the ticket prefix in its title or branch), post the
+        chat notification as part of that step.</li>
+    <li><b>Workspace or framework work — ask first.</b> A change to the workspace repo has no ticket
+        and is not the team's sprint traffic; announcing infra work to a product channel spends
+        attention nobody was waiting to give.</li>
+  </ul>
+</section>

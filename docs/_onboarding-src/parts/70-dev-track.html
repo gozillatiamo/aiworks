@@ -1,0 +1,195 @@
+<section class="doc-section" data-section data-section-id="dev-track" data-section-title="Developer onboarding path" data-track-section="dev">
+  <h2><span class="num">06</span>Developer onboarding path<span class="track-tag">Developer</span></h2>
+
+  <p class="lead">This section is written to be walked top to bottom on your first morning. Day 1 gets
+     the workspace real and teaches you the rules you could otherwise break before lunch. Week 1 gets
+     something green and takes you through a first ticket.</p>
+
+  <h3>Day 1 — get the workspace real</h3>
+
+  <div class="steps" data-block="steps" data-auto-island>
+    <ol>
+      <li><b>Prerequisites.</b> <code>git</code>, an <b>SSH key registered on GitLab</b> with access
+          to <code>bluepicode</code>, <b>Node.js</b>, <b>Docker</b>, and
+          <a href="https://github.com/alajmo/mani"><code>mani</code></a>. <code>jq</code>,
+          <code>glab</code> and <code>ngrok</code> are installed by setup if missing. You will also
+          need a <b>Jira API token</b> and access to the team's Slack channel.</li>
+      <li><b>Clone <code>ai-workspace</code> and enter it.</b> Everything else clones <i>into</i> this
+          folder and stays git-ignored.</li>
+      <li><b>Check out <code>develop</code> — then confirm <code>workspace.config.yaml</code> is
+          there.</b> The file is committed on <code>develop</code>, but absent from <code>main</code>,
+          whose <code>.gitignore</code> still lists it — so on a branch cut from <code>main</code> it
+          is simply not in your tree and every tool falls back to the template's defaults. If you
+          ever need to recreate it:
+          <code>cp workspace.config.example.yaml workspace.config.yaml</code>, then fill it in from a
+          teammate's copy — do <b>not</b> invent values.</li>
+      <li><b>Seed the adapter env files.</b>
+          <pre><code>cp scripts/tracker/.env.example scripts/tracker/.env   # Jira token
+cp scripts/vcs/.env.example     scripts/vcs/.env       # GitLab
+cp scripts/notify/.env.example  scripts/notify/.env    # Slack token
+cp scripts/observability/.env.example scripts/observability/.env  # SIGNOZ_API_KEY</code></pre>
+          MCP secrets go in the git-ignored <b>workspace-root <code>.env</code></b> (loaded by the
+          committed <code>.envrc</code> via direnv), not in
+          <code>.claude/settings.local.json</code>.</li>
+      <li><b><code>./aiworks setup</code></b> — picks your agent harness, installs and logs into the
+          CLI, runs <code>mani sync</code>, seeds and links the adapters, projects the harness config,
+          installs dependencies, and starts the shared MCP services. Idempotent, safe to re-run. It
+          ends with an <b>ACTION REQUIRED</b> list of the repo <code>.env</code> files still needing
+          real values — ask a teammate for working values.</li>
+      <li><b><code>./aiworks doctor</code></b> (about 4 seconds, offline) — reports what is missing or
+          broken and prints the one command that fixes each thing. <code>./aiworks fix</code> is the
+          repair pass: it runs each finding's owner command <b>then re-checks</b>, because a command
+          exiting 0 is not evidence that the thing it was meant to fix is gone.</li>
+      <li><b>Verify the fleet.</b>
+          <pre><code>mani list projects          # every declared repo
+mani run branchs            # current branch in each
+mani run status             # working-tree status in each
+mani exec --all 'git log -1 --oneline'</code></pre></li>
+    </ol>
+  </div>
+
+  <h3>Day 1 — the safety rules you can break before lunch</h3>
+
+  <div class="callout" data-variant="danger" data-block="callout" data-auto-island>
+    <div class="callout-title">These are hook-enforced. Breaking one is not a style mistake.</div>
+    <p>Each of the eight rules below is enforced by a pre-tool hook or by a permission rule, in this
+       workspace <b>and</b> inside every repo. They exist because the failure they prevent is either
+       irreversible or invisible.</p>
+  </div>
+
+  <ol>
+    <li><b>Never read <code>.env</code> or <code>.env.*</code>.</b> Not with a read tool, not
+        <code>cat</code>/<code>grep</code>/<code>sed</code>/<code>head</code>/<code>tail</code>, not
+        <code>bash -x</code> around something that sources one. <b><code>.env.example</code> is
+        fine</b> — it holds no real values. To prove a variable is set without exposing it:
+        <pre><code>grep -q '^VAR=.\+' .env     # exit code only, never a form that echoes the value</code></pre>
+        Enforced by <code>pretool-env-guard.sh</code> at the root <b>and in every repo</b>. A leaked
+        adapter secret is live: <code>dev-script/retry-amb-callback/.env</code> holds a live HMAC key,
+        and <code>agent-paotung-cypress/cypress/.env/</code> holds committed database and agency
+        credentials. Never read, print or extend them.</li>
+    <li><b>Never create, edit or commit inside a git submodule checkout.</b> A submodule is a
+        read-only pointer to a repo that is <i>also</i> a primary clone at the workspace root —
+        develop there. Reading, and <code>git -C &lt;sub&gt; checkout &lt;ref&gt;</code> to prove
+        something, are fine. This matters constantly, because <code>agent-db</code> is a submodule of
+        five repos and <code>customization-widget</code> is a submodule of
+        <code>paotung-template</code>.</li>
+    <li><b><code>codegraph</code> needs an absolute
+        <code>-p $CLAUDE_PROJECT_DIR/&lt;repo&gt;</code>.</b> A relative project path is refused by the
+        guard — and without the absolute form it walks up and answers from the <b>wrong repo, with
+        exit code 0</b>, which is a silent wrong answer.</li>
+    <li><b>No comments in <code>workspace.config.yaml</code> or
+        <code>workspace.config.local.yaml</code></b> (ADR-0006).</li>
+    <li><b><code>kubectl</code> and <code>gcloud</code> are denied to agents.</b> Ask a human for
+        <code>!kubectl</code>. Read-only cluster triage goes through the <code>k8s_triage</code>
+        MCP.</li>
+    <li><b>Never run a writer adapter compounded</b> with a pipe, <code>&amp;&amp;</code>,
+        <code>;</code>, <code>$( )</code> or a heredoc.</li>
+    <li><b>Never point a batch binary at a real database.</b> <code>commission-batch</code>'s
+        <code>commission</code> and <code>turnover-commission-batch</code> both write immediately,
+        with no dry-run.</li>
+    <li><b>Confirm which repo you are in</b> before any git operation:
+        <code>git rev-parse --show-toplevel</code>.</li>
+  </ol>
+
+  <h3>Day 1 — reading order</h3>
+
+  <ol>
+    <li><b>Root <code>CLAUDE.md</code></b> — the workspace contract. Everything above is enforced from
+        it.</li>
+    <li><b><code>CONTEXT.md</code></b> — the glossary (581 lines; sections: Language, Orchestration,
+        Providers, Repos, Config, Agent harnesses).</li>
+    <li><b><code>README.md</code></b> and <b><code>docs/aiworks.html</code></b> — the README is the
+        quick start; the HTML doc is the full guide with diagrams, and <i>when they disagree, trust
+        the doc</i>.</li>
+    <li><b>The repo you are about to touch</b> — its <code>CLAUDE.md</code> first, then its
+        <code>.claude/rules/*.md</code> (these are path-scoped and auto-apply by glob), then its
+        <code>CONTEXT.md</code> / <code>CONTEXT-MAP.md</code> / <code>docs/adr/</code> if it has
+        them.</li>
+  </ol>
+
+  <h3>Week 1 — build, run, and prove something green</h3>
+
+  <p><b>Find a repo's own test command from its <code>CLAUDE.md</code>.</b> They differ sharply, and
+     several of them punish the obvious guess.</p>
+
+  <p>What the gate actually checks is the repo's <code>green:</code> string in
+     <code>workspace.config.yaml</code>. Most Rust repos declare <i>"unit tests + integration tests
+     passed successfully"</i>; the Next.js repos declare <i>"tests via storybook and lint passed
+     successfully"</i>; the Cypress suites <i>"tests via cypress passed successfully"</i> (and
+     <code>ofb-backoffice-cypress</code> adds Newman); <code>agent-db</code> <i>"migrate passed
+     successfully and rollback able"</i>; <code>mock-agency-api</code> <i>"the service is running with
+     healthy"</i>; and <code>ofb-k6-loadtests</code> <i>"tests via k6 passed successfully, and no
+     tracked metric degraded against the base branch"</i> — the load gate's two halves in one line.
+     The table below is <i>how you satisfy</i> that string on your machine.</p>
+
+  <table>
+    <caption>Per-repo green command</caption>
+    <thead><tr><th>Repo</th><th>How you actually prove it works</th></tr></thead>
+    <tbody>
+      <tr><td><code>agent-webservice</code></td><td><code>cargo run --bin tests -- [filter]</code> — <b>not</b> <code>cargo test</code>. Spins up Postgres ×2 plus Redis per worker via testcontainers, runs Liquibase once, <code>--jobs 4</code> by default. <code>make ci-test</code> runs the CI job's own container locally.</td></tr>
+      <tr><td><code>bet-commission-sub</code></td><td><code>cargo run --bin tests</code>. ⚠️ <b>Plain <code>cargo test</code> reaches no database — its write-path tests <i>skip</i> and it still goes green.</b> CI runs it with Redis only, so <code>tests/commission_write_path.rs</code> is a <i>local</i> gate.</td></tr>
+      <tr><td><code>commission-batch</code></td><td><code>cargo run --bin tests</code> — MAD on <code>localhost:15432</code>, ASS on <code>localhost:15433</code>, from the local image <code>ofb/postgres:15.14-locally</code>, plus Redis 7.2.4 and Liquibase 4.33.0, then <code>cargo test -- --test-threads=1</code>.</td></tr>
+      <tr><td><code>turnover-commission-batch</code></td><td><code>cargo run --bin tests</code>. <b>CI runs no tests at all</b> — image build only. Verify locally before pushing.</td></tr>
+      <tr><td><code>lotto-service</code>, <code>game</code></td><td><code>cargo run --bin tests</code> (Docker required, single-threaded).</td></tr>
+      <tr><td><code>campaign-sub</code></td><td><code>cargo test</code> for unit tests; the Redis integration tests run only with <code>TEST_REDIS_URL</code> set. CI only builds the image.</td></tr>
+      <tr><td><code>live-sub</code></td><td><code>cargo test</code>, <code>cargo fmt</code>, <code>cargo clippy</code>.</td></tr>
+      <tr><td><code>bet-aggregator</code>, <code>cashback-batch</code>, <code>crypto-watcher</code></td><td><b>No test suite exists.</b> Validate by running the loop against the local docker-compose database.</td></tr>
+      <tr><td><code>front-end</code></td><td><code>pnpm lint</code> — <b>the only quality gate; there is no test framework.</b></td></tr>
+      <tr><td><code>backoffice</code></td><td><code>npm run lint</code>; Storybook (<code>npm run storybook</code>, port 6006) with <code>play</code> functions plus MSW is the component-testing surface.</td></tr>
+      <tr><td><code>customization-widget</code></td><td><code>pnpm check-types</code>, <code>pnpm lint</code>, Storybook (port 6007). No test runner, and <code>pnpm build</code> is a no-op.</td></tr>
+      <tr><td><code>paotung-template</code></td><td><code>pnpm lint</code>, <code>pnpm check-types</code>, <code>pnpm test</code> (Jest), Storybook (port 6006).</td></tr>
+      <tr><td><code>seamless-api</code></td><td>Inside <code>app/</code>: <code>check-types</code>, <code>lint</code>, <code>test</code> (Vitest) — run all three before committing.</td></tr>
+      <tr><td><code>agent-db</code></td><td>Apply the changelogs: <code>docker compose --profile all up -d</code>, then <code>docker compose -f master.yml up</code>.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout" data-variant="tip" data-block="callout" data-auto-island>
+    <div class="callout-title">Prefer <code>scripts/dev.sh</code> where a repo has one</div>
+    <p><code>scripts/dev.sh &lt;test|gen|analyze|run|clean|status|why&gt;</code> runs the same tools,
+       writes the full log to <code>agent_logs/executed_verbose/</code> and prints <b>one summary
+       line</b>, with <code>why &lt;cmd&gt;</code> for failure detail. This is not a nicety: an
+       unbounded log dump is hook-blocked.</p>
+  </div>
+
+  <h3>Branch model and commits</h3>
+
+  <ul class="facts">
+    <li>Base branches, declared in <code>workspace.config.yaml</code> under <code>branch_model:</code>:
+        <code>feature/*</code> branches off <b><code>develop</code></b>, <code>fix/*</code> off
+        <b><code>main</code></b>. Four repos override both to a single base — the three Cypress suites
+        use <code>develop</code>, while <code>game</code> and <code>ofb-k6-loadtests</code> use
+        <code>main</code>. What <code>agent-webservice</code>'s CI actually recognises is
+        <code>feature/*</code>, <code>fix/*</code>, <code>develop</code>, <code>staging</code>,
+        <code>release/*</code>, <code>hotfix/*</code> and <code>main</code>.</li>
+    <li><b>Conventional Commits.</b> A PR/MR is titled to match its branch kind:
+        <code>feat(OFB-1234): …</code> for a feature branch, <code>fix(OFB-1234): …</code> for a fix
+        branch.</li>
+    <li>Merge via MR through <code>scripts/vcs/</code>. <b>The merge itself stays human</b>
+        (ADR-0022).</li>
+    <li>Some repos have sharp pre-commit hooks: <code>front-end</code> and <code>backoffice</code> run
+        Prettier via husky plus lint-staged; <b><code>paotung-template</code> runs lint-staged
+        <i>and a full <code>pnpm build</code></i></b>, so its commits are slow and fail on any build
+        or lint error.</li>
+  </ul>
+
+  <h3>Your first ticket</h3>
+
+  <p>Pick something scoped to <b>one</b> repo with a real test command — a <code>front-end</code> or
+     <code>backoffice</code> UI fix, or a <code>campaign-sub</code> / <code>live-sub</code> change with
+     unit tests — rather than anything in the commission or batch tier, where a write is irreversible
+     and accumulating. Then:</p>
+
+  <div class="steps" data-block="steps" data-auto-island>
+    <ol>
+      <li><code>/ticket-kickoff OFB-&lt;n&gt;</code> — resolves and classifies the ticket, moves it to
+          the in-progress status, creates and checks out the branch.</li>
+      <li>Read the repo's <code>CLAUDE.md</code> and the <code>.claude/rules/*.md</code> that match the
+          files you are about to touch.</li>
+      <li>Implement test-first (<code>/tdd</code> or the repo's <code>coding-feature</code>
+          loop).</li>
+      <li>Prove the repo's own green criterion locally.</li>
+      <li><code>/open-pr</code>, then let the review gates run. <b>Drain <code>Human:</code> threads
+          first, always.</b></li>
+    </ol>
+  </div>
+</section>

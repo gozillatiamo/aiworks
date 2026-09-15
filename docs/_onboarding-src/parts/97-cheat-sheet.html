@@ -1,0 +1,86 @@
+<section class="doc-section cheat" data-section data-section-id="cheat-sheet" data-section-title="Appendix — one-page cheat sheet">
+  <h2><span class="num">⚡</span>Appendix — one-page cheat sheet</h2>
+
+  <p class="lead">Everything above, compressed to what you will actually retype. Print it, or keep the
+     ⚡ button in the corner.</p>
+
+  <div class="callout" data-variant="warning" data-block="callout" data-auto-island>
+    <div class="callout-title">Before any git operation</div>
+    <p><code>git rev-parse --show-toplevel</code> — confirm which repo you are in. This is a
+       multi-repo workspace and the nested clones have their own history, remote and
+       <code>CLAUDE.md</code>.</p>
+  </div>
+
+  <h3>Fleet commands</h3>
+
+  <pre><code>mani list projects            # every declared repo
+mani run branchs              # current branch, all repos
+mani run status               # working tree, all repos
+mani run default              # checkout develop + sync submodules (refuses a dirty tree)
+mani run pulls                # fetch + pull --rebase + sync submodules (refuses a dirty tree)
+mani sync                     # clone anything missing
+mani exec --all '&lt;cmd&gt;'</code></pre>
+
+  <h3>Workspace commands</h3>
+
+  <pre><code>./aiworks doctor              # what is missing or broken, plus the command that fixes each
+./aiworks fix                 # run every finding's owner command, then RE-CHECK
+./aiworks setup               # idempotent full bring-up
+./aiworks config              # regenerate the dev-cycle CONFIG block + the .code-workspace folders
+./aiworks sync                # onboard every declared repo</code></pre>
+
+  <h3>Per-repo harness</h3>
+
+  <p>Prefer it over raw <code>cargo</code> or <code>pnpm</code>: it writes the full log to the repo's
+     local log directory and prints one summary line.</p>
+
+  <pre><code>scripts/dev.sh test | gen | analyze | run | clean | status | why &lt;cmd&gt;</code></pre>
+
+  <h3>Adapters — always, and a writer runs bare</h3>
+
+  <table>
+    <caption>The entry point for each external provider</caption>
+    <thead><tr><th>Need</th><th>Adapter entry point</th></tr></thead>
+    <tbody>
+      <tr><td>Read a PR/MR's review threads (run from <b>inside</b> the repo)</td><td><code>scripts/vcs/pr-threads.sh &lt;number&gt;</code></td></tr>
+      <tr><td>Tick the approval with a verdict</td><td><code>scripts/vcs/pr-approve.sh &lt;number&gt; --body "&lt;verdict&gt;"</code></td></tr>
+      <tr><td>Read a ticket</td><td><code>scripts/tracker/get-ticket-details.sh &lt;KEY&gt;</code></td></tr>
+      <tr><td>Upsert the one durable comment on a ticket</td><td><code>scripts/tracker/upsert-ticket-comment.sh &lt;KEY&gt; …</code></td></tr>
+      <tr><td>Post to team chat</td><td>The Slack adapter under <code>scripts/notify/</code> — see its <code>README.md</code> for the send script and its flags.</td></tr>
+      <tr><td>Pull deployed logs</td><td><code>scripts/observability/get-logs.sh --env staging --service agent-webservice --severity ERROR --from -1h</code></td></tr>
+      <tr><td>Pull a trace waterfall</td><td><code>scripts/observability/get-trace.sh &lt;trace_id&gt;</code></td></tr>
+    </tbody>
+  </table>
+
+  <h3>Never</h3>
+
+  <ul class="facts">
+    <li><code>cat .env</code> — or <code>grep</code> / <code>sed</code> / <code>head</code> /
+        <code>tail</code> / any read tool on it. <code>.env.example</code> only.</li>
+    <li>Create, edit or commit <b>inside a submodule checkout</b>.</li>
+    <li>Run <code>codegraph</code> with a relative project path; it must be absolute
+        (<code>-p $CLAUDE_PROJECT_DIR/&lt;repo&gt;</code>), or it answers from the wrong repo with
+        exit code 0.</li>
+    <li><code>kubectl</code> or <code>gcloud</code> — denied to agents; ask a human for
+        <code>!kubectl</code>.</li>
+    <li>Put a comment in <code>workspace.config.yaml</code> or
+        <code>workspace.config.local.yaml</code>.</li>
+    <li>Pipe or chain a <b>writer</b> adapter (<code>… | tee log</code>, <code>… &amp;&amp; …</code>)
+        — it is denied silently.</li>
+    <li><code>cargo run</code> in <code>commission-batch</code> or
+        <code>turnover-commission-batch</code>: it writes money, immediately.</li>
+  </ul>
+
+  <h3>Remember</h3>
+
+  <ul class="facts">
+    <li>All money is a bigint in <b>micro-units</b> (÷ 1,000,000 = THB). <code>seamless-api</code> is
+        the one exception: a string through <code>decimal.js</code>.</li>
+    <li><code>agent-webservice</code> tests are <code>cargo run --bin tests</code>, <b>not</b>
+        <code>cargo test</code>.</li>
+    <li>A green suite with no receipt is <b>not run</b>, not passed.</li>
+    <li>A <code>Human:</code> directive outranks every agent comment and jumps the queue.</li>
+    <li>A recorded blocking item is not a pass — and nothing ticks anywhere until the whole ticket
+        clears.</li>
+  </ul>
+</section>

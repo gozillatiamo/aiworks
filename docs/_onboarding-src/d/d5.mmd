@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> Shadow
+    Shadow: "Shadow (SHADOW_MODE=true)<br/>writes nothing, appends to commission_shadow_stream<br/>monolith still writes"
+    Idle: "Idle (toggle off)<br/>writes nothing, no lease<br/>monolith writes"
+    Live: "Live (USE_EXTRACTED_COMMISSION_CONSUMER on)<br/>writes the three tables, holds the lease<br/>monolith stands down"
+
+    Shadow --> Idle: "SHADOW_MODE=false"
+    Idle --> Live: "cutover: flip the feature toggle on"
+    Live --> Idle: "rollback: flip it off, lease released within one 10s poll"
+    Live --> Idle: "crash: lease expires within 30s, monolith resumes with no operator"
+    Idle --> Shadow: "SHADOW_MODE=true (wins over the toggle)"

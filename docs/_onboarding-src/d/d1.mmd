@@ -1,0 +1,44 @@
+graph TD
+    subgraph Actors["People and third parties"]
+        Player["Player (end user)"]
+        Operator["Agency operator / admin"]
+        AMB["AMB aggregator"]
+        AWC["AWC aggregator"]
+        PGSOFT["PGSOFT (seamless mode)"]
+        AskMeLotto["askmelotto (lottery provider)"]
+        Chain["EVM chain (BSC / ETH) via Quicknode + Etherscan"]
+    end
+
+    subgraph Edge["Tier 4 — Frontends"]
+        FE["front-end (OhanaBet player site) :3002"]
+        BO["backoffice (admin) :3001"]
+        PT["paotung-template (lotto PWA) :3004"]
+        CW["customization-widget (library, git submodule of paotung-template)"]
+    end
+
+    subgraph Core["Tier 1 — Core backend"]
+        AWS["agent-webservice (Rust / axum) :3000 main, :4000 secondary"]
+        LOTTO["lotto-service (Rust / axum)"]
+        GAME["game crate (Rust library, SSH git dep)"]
+    end
+
+    Player --> FE
+    Player --> PT
+    Operator --> BO
+    CW -.->|"compiled into"| PT
+
+    FE -->|"HTTPS, NEXT_PUBLIC_BASE_URL"| AWS
+    BO -->|"HTTPS + JWT cookie"| AWS
+    PT -->|"/players/me/wallet"| AWS
+    PT -->|"/lotto/launch-game"| AWS
+
+    AMB -->|"merchant callbacks: bet / payout"| AWS
+    AWC -->|"/AWC callbacks"| AWS
+    PGSOFT -->|"seamless callbacks"| AWS
+    AskMeLotto <-->|"lottery draws and bets"| LOTTO
+    Chain -->|"ERC20 transfers polled"| WATCH["crypto-watcher"]
+    WATCH -->|"confirm transaction"| AWS
+
+    GAME -.->|"library dependency"| AWS
+    GAME -.->|"library dependency"| LOTTO
+    AWS -->|"agency API calls"| AGENCY["Agency API (mocked locally by mock-agency-api :3001)"]

@@ -1,0 +1,200 @@
+<section class="doc-section" data-section data-section-id="qa-track" data-section-title="QA onboarding path" data-track-section="qa">
+  <h2><span class="num">07</span>QA onboarding path<span class="track-tag">QA</span></h2>
+
+  <p class="lead">Four suites, one Page Object convention, and one artifact chain that always ends on
+     the ticket. Read §05 first if you have not — the gates described there are the rules your reports
+     are judged by, and the load gate in particular is yours.</p>
+
+  <h3>7.1 The four suites</h3>
+
+  <div class="tabs" data-block="tabs" data-auto-island>
+    <div class="tabs-nav" role="tablist">
+      <button role="tab" aria-selected="true">agent-ofb-cypress</button>
+      <button role="tab" aria-selected="false">agent-paotung-cypress</button>
+      <button role="tab" aria-selected="false">ofb-backoffice-cypress</button>
+      <button role="tab" aria-selected="false">ofb-k6-loadtests</button>
+    </div>
+
+    <div class="tab-panel" role="tabpanel">
+      <p><b>Target:</b> the OFB player site. <b>Runner:</b> Cypress 12/13 plus <b>Newman</b>.</p>
+      <ul>
+        <li><code>npm install --legacy-peer-deps</code> — the peer deps conflict across plugins.</li>
+        <li>Tags live in the <code>it(...)</code> title —
+            <code>'TC_003 [smoke, regression] - ...'</code> — and CI selects them with
+            <code>RUN_TAG</code> through cypress-grep.</li>
+        <li><code>pg</code> and <code>redis</code> clients are wired into Cypress tasks for
+            <b>direct database and cache assertions</b>.</li>
+        <li>Results post to Slack via <code>node scripts/post-result.js</code> /
+            <code>post-result-newman.js</code>.</li>
+      </ul>
+    </div>
+
+    <div class="tab-panel" role="tabpanel" hidden>
+      <p><b>Target:</b> the Paotung site, Thai, <b>mobile viewport 390×844</b>. <b>Runner:</b> Cypress
+         <b>12.17.4, pinned</b>.</p>
+      <ul>
+        <li><code>scripts/dev.sh</code> is the entry point. <code>run</code> = install if needed,
+            preflight (site plus database), smoke spec, up/down verdict. <code>test</code> = headless,
+            all specs, and it <b>forces the LOCAL target</b> (localhost:3004 plus the local database),
+            ignoring the root <code>.env</code>.</li>
+        <li><b>There is no <code>npm test</code></b> — that script is a stub.</li>
+        <li><b>Never a bare <code>npx cypress</code> on a fresh clone</b>: it fetches 15.x, not
+            12.17.4.</li>
+      </ul>
+    </div>
+
+    <div class="tab-panel" role="tabpanel" hidden>
+      <p><b>Target:</b> the OFB back-office, Thai UI. <b>Runner:</b> Cypress 14 plus
+         <b>Newman</b>.</p>
+      <ul>
+        <li>Target chosen by <b><code>CYPRESS_ENV</code></b> (<code>staging</code> is this repo's own
+            default, <code>local</code> available).</li>
+        <li>Config from <code>cypress/fixtures/env.config.json</code> merged with a gitignored
+            <code>env.config.local.json</code>.</li>
+        <li>Multi-database queries across <code>mad</code> / <code>shard_a</code> /
+            <code>shard_b</code> via <code>cy.task('query_db')</code>.</li>
+        <li><code>npm test</code> is <b>not</b> wired up and errors by design.
+            <code>scripts/dev.sh analyze</code> audits JWT expiry.</li>
+      </ul>
+    </div>
+
+    <div class="tab-panel" role="tabpanel" hidden>
+      <p><b>Target:</b> <code>agent-webservice</code> and <code>lotto-service</code>.
+         <b>Runner:</b> <b>k6</b> v1.1.0+, with a prebuilt binary <code>./k6</code> checked in,
+         extended via xk6 with <code>xk6-faker</code> and <code>xk6-file</code>.</p>
+      <ul>
+        <li>Scripts are plain ES-module JavaScript run by <b>k6's own runtime, not Node</b>.</li>
+        <li><code>BASE_URL=http://localhost:3000 ./k6 run
+            src/scenarios/&lt;domain&gt;/&lt;name&gt;.js</code>;
+            <code>docker compose up --scale tester=10</code> for scaled load on the shared
+            <code>ofb-network</code>.</li>
+        <li>Reports land in <code>reports/</code> (gitignored) via each script's
+            <code>handleSummary()</code>.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>7.2 The Page Object Model convention</h3>
+
+  <p>Every Cypress suite separates <b>orchestration</b> from <b>interaction</b>.</p>
+
+  <ul class="facts">
+    <li><b>Specs</b> (<code>cypress/e2e/**/*.cy.js</code>) contain <code>describe</code> /
+        <code>it</code> only. They orchestrate.</li>
+    <li><b>Page Objects</b> hold the actual <code>cy.get(...)</code> interactions and assertions.
+        Where they live differs per repo — <code>cypress/pageObjects/</code> (paotung:
+        <code>basePage.js</code>, <code>pageLayout.js</code>, <code>components/</code>,
+        <code>components/modals/</code>, <code>pages/</code>), <code>cypress/page-object/**</code>
+        singletons (backoffice: <code>backofficePage/</code>, <code>backofficeAdminPage/</code>,
+        <code>playerSite/</code>), or <code>cypress/integration/**</code> mirroring the
+        <code>e2e/</code> tree (agent-ofb-cypress).</li>
+    <li><b>Conventions:</b> extend <code>BasePage</code>, own a <code>selectors = {}</code> object,
+        and <b>prefer <code>data-cy</code> attributes</b> over CSS or XPath. Each <code>it</code>
+        title carries its TC id and its grep tags:
+        <code>TC00x [tag] - Outcome : description</code>.</li>
+    <li><b>Database and API helpers are not page objects.</b>
+        <code>cypress/support/queries/**</code> (<code>*SQL.js</code>) and
+        <code>cypress/db/queries/*.queries.js</code> are SQL builders used through the
+        <code>queryDb</code> / <code>query_db</code> / <code>query_db_mad</code> tasks;
+        <code>cypress/support/requests/**</code> and <code>cypress/support/apiRequests/</code> talk to
+        third-party provider APIs.</li>
+    <li><b>Every automated test ends in a screenshot</b>, so the report carries its own
+        evidence.</li>
+  </ul>
+
+  <h3>7.3 The QA artifact chain</h3>
+
+  {{DIAGRAM:d8}}
+
+  <p>Both planning steps are <b>plan-only</b>: they write to <code>agent_logs/</code> and never write
+     test code or run the app. <code>qa-planner</code> plans, <code>qa-runner</code> builds. A
+     <b>test-suite repo has no code-review phase</b>.</p>
+
+  <p>A real <code>agent_logs/OFB-2244-testcases.md</code> from this workspace shows the expected
+     shape — a scope paragraph that also states what is explicitly <b>out of scope and why</b>, then
+     numbered scenarios:</p>
+
+  <pre><code>### Scenario 2 — Regenerating a site's signing key issues a new, persisted key
+**Given** an existing site that already has a signing key
+**When** an operator regenerates that site's signing key
+**Then** the site receives a signing key different from the previous one, and reading the key
+back afterwards returns the newly issued key (the change is persisted, not transient)</code></pre>
+
+  <h3>7.4 The test-report upsert rule</h3>
+
+  <div class="callout" data-variant="info" data-block="callout" data-auto-island>
+    <div class="callout-title">One durable comment per suite repo, updated in place</div>
+    <p>The report is keyed by a <code>[test-report - &lt;repo&gt;]</code> marker and <b>updated in
+       place on every re-run</b> — never posted again. A ticket is a record, not a transcript
+       (ADR-0026).</p>
+    <p>The report embeds the run's own screenshots, has the <b>same shape green or red</b>, and is
+       produced by <code>/report-test-results</code>, which reads
+       <code>scripts/dev.sh why test</code> plus <code>artifacts</code>, the logged bugs and the test
+       plan. That skill <b>reports only</b> — it never runs the suite and never writes test
+       code.</p>
+  </div>
+
+  <h3>7.5 The load-test gate is your gate</h3>
+
+  <p>Re-read <a href="#pipeline">§05.7</a>. As the QA engineer on a load suite, three things are on
+     you.</p>
+
+  <ol>
+    <li><b>A green k6 run is half a verdict.</b> The candidate must also be <b>equal-or-better than
+        the base branch</b>, measured against the noise floor.</li>
+    <li><b><code>unavailable</code> is a legitimate outcome, and saying so is the job.</b> <i>The
+        suite is green, and whether it got slower is unproven here.</i> Name the run that would settle
+        it.</li>
+    <li><b>Never fail open.</b> No receipt (command plus exit code plus summary) and no result comment
+        on the ticket means <b>not run</b>, not passed. ⚠️ Also: <code>passed: true</code> with
+        <code>loadtest.verdict: fail</code> is not a pass and must write <b>no</b> run-state row.</li>
+  </ol>
+
+  <p>Operational gotchas from <code>ofb-k6-loadtests/CLAUDE.md</code>: never run high-VU scenarios
+     against production without explicit approval; set <code>vus</code> / <code>VUS</code> to match the
+     number of entries in the target users file; and the committed <code>k6</code> binary and
+     <code>step-rampup.log</code> are large artifacts — do not regenerate or overwrite them
+     casually.</p>
+
+  <h3>7.6 <code>mock-agency-api</code> — your controllable third party</h3>
+
+  <p>When you need the aggregator to misbehave on demand, you do not wait for AMB.
+     <code>mock-agency-api</code> is a single Mockoon environment file on port <b>3001</b> that
+     simulates the agency API <code>agent-webservice</code> calls. The scenario is selected <b>from the
+     request</b> — the body's <code>id</code> on bet endpoints (convention
+     <code>{endpoint}-test-{code}-{n}</code>) or a <code>?simulate=…</code> query parameter on
+     <code>/health</code> and <code>/checkBalance</code> — and there is an always-slow
+     <code>/slowAgent/checkBalance</code> for timeout testing.</p>
+
+  <p><b><code>README.md</code> is the endpoint spec</b>; keep it in sync when you edit the JSON. Prefer
+     editing in Mockoon Desktop and committing the diff. Note the port collision with
+     <code>backoffice</code> dev, listed in <a href="#runtime">§04.6</a>.</p>
+
+  <h3>7.7 Known false-reds — rule one out before calling a failure real</h3>
+
+  <div class="callout" data-variant="warning" data-block="callout" data-auto-island>
+    <div class="callout-title">This is a discipline, not a suggestion</div>
+    <p>Before you report a red: check the repo's own declared <code>known_false_reds:</code> list
+       in <code>workspace.config.yaml</code> — three repos declare one today; workspace-wide, also suspect a
+       <b>stale persistent test database</b>, <b>submodule branch drift</b>, and <b>dual-formatter
+       conflicts on generated files</b>; then <b>re-run the scoped test in isolation against the base
+       branch</b>. If it is red there too, it is not your change.</p>
+  </div>
+
+  <table>
+    <caption>Repo-specific traps already documented</caption>
+    <thead><tr><th>Repo</th><th>The trap</th></tr></thead>
+    <tbody>
+      <tr><td><code>bet-commission-sub</code></td><td>Bare <code>cargo test</code> reaches no database, <b>skips</b> the write-path tests, and goes green. A green there proves nothing.</td></tr>
+      <tr><td><code>agent-webservice</code>, <code>bet-commission-sub</code> <span class="src">declared</span></td><td>A <b>full <code>cargo test</code> run is non-deterministic</b> — the suite shares one test database, so an unrelated test can fail on ordering or leftover rows. Re-run the scoped test in isolation against the base branch before calling it real.</td></tr>
+      <tr><td><code>mock-agency-api</code> <span class="src">declared</span></td><td><code>scripts/dev.sh test</code> goes red with <b>"mock did not become ready"</b> when port <b>3001</b> is already taken by an unrelated local server. Check <code>lsof -nP -iTCP:3001</code>, then re-run with <code>DEV_PORT=&lt;free port&gt;</code>.</td></tr>
+      <tr><td><code>agent-paotung-cypress</code></td><td>A bare <code>npx cypress</code> on a fresh clone fetches Cypress 15.x instead of the pinned 12.17.4, which will fail in ways that have nothing to do with the app.</td></tr>
+      <tr><td><code>agent-paotung-cypress</code>, <code>agent-ofb-cypress</code></td><td><code>npm install</code> <b>must</b> carry <code>--legacy-peer-deps</code>.</td></tr>
+      <tr><td><code>ofb-backoffice-cypress</code></td><td><code>scripts/dev.sh analyze</code> audits <b>JWT expiry</b> — an expired fixture token is a classic false red there.</td></tr>
+      <tr><td>All Cypress suites</td><td>They assert on <b>Thai strings</b>; a locale or copy change breaks them for real reasons that look like flakes.</td></tr>
+    </tbody>
+  </table>
+
+  <p>A genuine app bug goes to <code>agent_logs/&lt;KEY&gt;-bugs.md</code> and then into the report. An
+     automation problem gets fixed in the suite. <b>Do not conflate them.</b></p>
+</section>

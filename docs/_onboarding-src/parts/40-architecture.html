@@ -1,0 +1,86 @@
+<section class="doc-section" data-section data-section-id="architecture" data-section-title="Architecture — six views of one system">
+  <h2><span class="num">03</span>Architecture</h2>
+
+  <p class="lead">Every node below corresponds to a repo, a datastore, a Redis key or an external
+     party that was found in the code. The diagrams are deliberately split — one giant graph would be
+     unreadable and would hide the tiering that actually matters. Drag to pan, use the +/− buttons to
+     zoom, and click a node where one offers detail.</p>
+
+  <h3>3.1 System context — the edge and who calls the core</h3>
+  {{DIAGRAM:d1}}
+
+  <div class="callout" data-variant="warning" data-block="callout" data-auto-island>
+    <div class="callout-title"><span class="inferred">(inferred)</span> No API gateway was found</div>
+    <p>No API gateway or ingress definition was found in any application repo. The frontends reach the
+       backend through a <code>NEXT_PUBLIC_BASE_URL</code> environment variable, and the
+       <code>nginx.docker.conf</code> files in <code>front-end</code> and
+       <code>paotung-template</code> are those containers' own web servers, not a shared gateway. The
+       real edge topology lives in the GitOps repo — see <a href="#open-gaps">§09</a>.</p>
+  </div>
+
+  <h3>3.2 Container view — the core, the stream workers, and the event bus</h3>
+  {{DIAGRAM:d2}}
+
+  <h3>3.3 The batch tier</h3>
+  {{DIAGRAM:d3}}
+
+  <h3>3.4 Sequence — a third-party bet, end to end</h3>
+  <p>This is the flow that best explains the system: it starts at an aggregator callback, crosses the
+     monolith, fans out through Redis to three independent workers, and finally lands in the batch
+     tier days later. Every step below was verified in code.</p>
+  {{DIAGRAM:d4}}
+
+  <div class="callout" data-variant="danger" data-block="callout" data-auto-island>
+    <div class="callout-title">Why the lease and the marker exist</div>
+    <p><code>bet-commission-sub</code>'s writes <b>accumulate</b>
+       (<code>player.turnover = turnover + $1</code>, and so on). Nothing in that path is idempotent,
+       and a double application cannot be found afterwards — the row simply holds a bigger number.
+       Two rules follow, and they constrain almost every change in that repo: a write path must hold
+       a <b>processed marker</b> before it writes and release it if the write fails; and <b>exactly
+       one</b> of this service and the monolith may be writing at any moment, which is what the
+       <b>lease</b> enforces.</p>
+  </div>
+
+  <h3>3.5 The commission cutover — how we strangle the monolith</h3>
+  {{DIAGRAM:d5}}
+
+  <p><code>campaign-sub</code> runs the same pattern for its promotion consumer under
+     <code>USE_EXTRACTED_PROMOTION_CONSUMER</code> (OFB-2268) — one row in
+     <code>master_feature_toggle</code> on the MASTER db, read fresh every tick by <b>both</b>
+     <code>campaign-sub</code> and <code>agent-webservice</code>'s
+     <code>start_promotion_consumer_task</code> / <code>consumer_mode_service.rs</code>. Same feature
+     name on both sides, because it is the same DB row.</p>
+
+  <h3>3.6 Data flow and store ownership</h3>
+  {{DIAGRAM:d6}}
+
+  <h3>3.7 The Redis contract, in one table</h3>
+  <p>This is the authoritative producer/consumer list. If you are adding a stream, add a row here
+     too.</p>
+  <table>
+    <thead><tr><th>Key or stream</th><th>Type</th><th>Produced by</th><th>Consumed by</th></tr></thead>
+    <tbody>
+      <tr><td><code>bet_ttl</code></td><td>sorted set (member = bet id, score = unix-seconds expiry)</td><td><code>agent-webservice</code> (<code>redis_bet_util::create_bet_ttl</code>, <code>ZADD now+60</code>)</td><td><code>bet-aggregator</code></td></tr>
+      <tr><td><code>bet:{bet_id}</code></td><td>JSON string (<code>RedisBetModel</code>)</td><td><code>agent-webservice</code></td><td><code>bet-aggregator</code> (<code>GET</code>, then <code>DEL</code>)</td></tr>
+      <tr><td><code>bet_stream</code></td><td>stream, <code>XADD … MAXLEN ~ 50000</code></td><td><code>bet-aggregator</code></td><td><code>campaign-sub</code> (group <code>campaign_sub</code>), <code>live-sub</code></td></tr>
+      <tr><td><code>bet_stream_dlq</code></td><td>stream</td><td><code>live-sub</code></td><td>humans</td></tr>
+      <tr><td><code>bet_payout_stream</code></td><td>stream</td><td><code>agent-webservice</code> (<code>enqueue_bet_payout_stream</code>)</td><td><code>bet-commission-sub</code> (group <code>bet_payout_commission_consumer_group</code>), <code>campaign-sub</code> (promotion + wheel-of-fortune groups)</td></tr>
+      <tr><td><code>bet_payout_stream_dlq</code></td><td>stream</td><td><code>bet-commission-sub</code></td><td>humans</td></tr>
+      <tr><td><code>commission_shadow_stream</code></td><td>stream</td><td><code>bet-commission-sub</code> in Shadow mode</td><td>humans, for diffing against the monolith</td></tr>
+      <tr><td><code>daily_checkin_stream</code></td><td>stream</td><td><code>agent-webservice</code></td><td><code>campaign-sub</code> (group <code>daily_checkin</code>)</td></tr>
+      <tr><td><code>lotto_transaction_stream</code></td><td>stream</td><td><code>lotto-service</code></td><td><code>agent-webservice</code></td></tr>
+      <tr><td><code>raindrop_refund_stream</code></td><td>stream</td><td><code>live-sub</code></td><td><code>agent-webservice</code></td></tr>
+      <tr><td><code>__keyevent@0__:expired</code> (keys <code>raindrop:&lt;live&gt;:&lt;owner&gt;:&lt;raindrop&gt;</code>)</td><td>keyspace notification</td><td>Redis expiry</td><td><code>live-sub</code> raindrop distributor</td></tr>
+      <tr><td><code>bet_commission_sub:lease</code></td><td>string, TTL 30s</td><td><code>bet-commission-sub</code> in Live mode</td><td><code>agent-webservice</code> checks it before every batch</td></tr>
+      <tr><td><code>commission:processed:&lt;stream entry id&gt;</code></td><td>marker</td><td><b>both</b> <code>bet-commission-sub</code> and <code>agent-webservice</code> — a deliberately shared namespace</td><td>both. This is what makes the handover exactly-once</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout" data-variant="danger" data-block="callout" data-auto-island>
+    <div class="callout-title">The <code>bet_payout_stream</code> / <code>PROMOTION_STREAM</code> trap</div>
+    <p>In <code>campaign-sub/src/constant.rs</code>, the constant named <code>PROMOTION_STREAM</code>
+       is literally <code>"bet_payout_stream"</code>. There is no separate promotion stream. Reading
+       the constant name instead of its value will send you looking for a stream that does not
+       exist.</p>
+  </div>
+</section>

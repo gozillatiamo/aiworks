@@ -1410,6 +1410,12 @@ scripts/aiworks config --dry-run</code></pre>
       height:calc(100vh - 28px); max-height:none; z-index:80; border-radius:12px;
       box-shadow:0 20px 80px rgba(0,0,0,.5)}
     .wid-dgm-viewport.is-fs > .mermaid{height:100%; align-items:center}
+    /* A transformed (or filtered) ANCESTOR becomes the containing block for a
+       position:fixed descendant, so the fullscreen panel would size to the viewport but
+       anchor to that ancestor and sit mostly off-screen. Host pages commonly put a hover
+       lift (transform:translateY) on figure.diagram — which is hovered exactly when the
+       ⤢ button is clicked. Neutralise it on every ancestor while fullscreen is open. */
+    :has(.wid-dgm-viewport.is-fs){transform:none!important; filter:none!important}
     /* detail drawer */
     .wid-dgm-panel{position:fixed; top:0; right:0; height:100%; width:min(420px,92vw); z-index:90;
       background:var(--color-surface,#fff); color:var(--color-text,#222);

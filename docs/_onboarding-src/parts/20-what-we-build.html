@@ -1,0 +1,102 @@
+<section class="doc-section" data-section data-section-id="what-we-build" data-section-title="What we build">
+  <h2><span class="num">01</span>What we build</h2>
+
+  <p class="lead">We build and operate <b>One For Bet (OFB)</b> — a <b>multi-tenant online betting
+     platform</b> for the Thai market. "Multi-tenant" is the single most load-bearing word in that
+     sentence, and it shapes almost every design decision you will meet.</p>
+
+  <ul class="facts">
+    <li>An <b>agency</b> is a business customer of ours. An agency runs one or more <b>sites</b>.</li>
+    <li>A <b>site</b> is a branded, themed, customer-facing gambling website with its own domain, its
+        own look, its own promotions and its own players.</li>
+    <li>A <b>player</b> is an end user who registers on a site, deposits money, places bets, and
+        withdraws.</li>
+    <li>One deployment of our backend serves <b>all</b> agencies and <b>all</b> sites. Which agency a
+        request belongs to is <i>resolved per request</i>, not configured per deployment.</li>
+  </ul>
+
+  <h3>The two player-facing brands</h3>
+  <table>
+    <thead><tr><th>Brand</th><th>Repo</th><th>What it is</th></tr></thead>
+    <tbody>
+      <tr><td><b>OhanaBet</b></td><td><code>front-end</code></td>
+        <td>The flagship casino/gaming player site: lobby, games, live streaming, tournaments,
+            wheel-of-fortune, cashback, wallet, top-up, daily check-in, referral, promotions
+            (source: <code>front-end/CLAUDE.md</code>).</td></tr>
+      <tr><td><b>Paotung</b></td><td><code>paotung-template</code></td>
+        <td>A white-label <b>PWA</b> template for an online lotto/casino site, with per-site UI
+            customization supplied by a component library (<code>customization-widget</code>, which
+            ships brand themes named <code>OHANA</code> and <code>PAOTUNG</code>).</td></tr>
+    </tbody>
+  </table>
+
+  <p>We do not generally build the games ourselves. We integrate <b>game aggregators</b> — third
+     parties who front hundreds of game providers — and we act as the wallet of record. The two
+     aggregators named throughout the code are <b>AMB</b> (<code>doc.ambsuperapi.com</code>) and
+     <b>AWC</b>, plus a <b>PGSOFT</b> seamless-mode integration; lottery comes from an external
+     provider called <b>askmelotto</b>.</p>
+
+  <h3>The business shape</h3>
+  <p>Money flows in two directions and we take a cut of the middle:</p>
+  <ol>
+    <li>A player deposits (bank transfer, TrueMoney wallet, or <b>crypto</b> — we watch an EVM chain
+        for ERC20 transfers into a deposit wallet), plays, wins or loses, and withdraws.</li>
+    <li>The agency that owns the player's site earns commission; we charge that agency service fees
+        and <b>GGR</b> commission. Players themselves also earn commission and cashback, credited
+        <b>up a referral tree</b>, which is why so much of our batch tier walks recursive CTEs over a
+        <code>referral</code> table.</li>
+  </ol>
+
+  <h3>Vocabulary you will hear in standup on day one</h3>
+  <div class="tabs" data-block="tabs" data-auto-island>
+    <div class="tabs-nav">
+      <button aria-selected="true">Platform / domain terms</button>
+      <button aria-selected="false">Delivery terms</button>
+    </div>
+    <div class="tab-panel">
+      <table>
+        <thead><tr><th>Term</th><th>What it means here</th></tr></thead>
+        <tbody>
+          <tr><td><b>OFB / One For Bet / OneForBet</b></td><td>The platform. Also the Jira ticket prefix you will see everywhere: <code>OFB-2269</code>.</td></tr>
+          <tr><td><b>OhanaBet</b></td><td>The flagship player-facing brand (<code>front-end</code>).</td></tr>
+          <tr><td><b>Paotung</b></td><td>The white-label lotto/casino PWA brand (<code>paotung-template</code>).</td></tr>
+          <tr><td><b>Agency</b></td><td>A business customer running one or more sites. Has its own wallet and its own commission arrangement.</td></tr>
+          <tr><td><b>Site</b></td><td>One branded website under an agency. Resolved from the request's host/<code>Referer</code>.</td></tr>
+          <tr><td><b>Player</b></td><td>An end user of a site.</td></tr>
+          <tr><td><b>MAD</b></td><td><i>Master Agent Database.</i> The one master Postgres holding cross-agency resolution data.</td></tr>
+          <tr><td><b>ASS</b></td><td>The per-agency <b>shard</b> database. There are <b>16</b> of them. You will hear "which shard is that player on?" daily.</td></tr>
+          <tr><td><b>Shard</b></td><td>One of the 16 ASS databases. A player/agency lives on exactly one.</td></tr>
+          <tr><td><b>Aggregator</b></td><td>A third party (AMB, AWC, PGSOFT) that supplies games and calls us back with bets and payouts.</td></tr>
+          <tr><td><b>Seamless</b></td><td>The integration mode where the aggregator does not hold a wallet — it asks <i>us</i> for balance and tells <i>us</i> about every bet. Hence <code>seamless-api</code>, <code>seamless_game_route</code>.</td></tr>
+          <tr><td><b>Package S</b></td><td>A specific agency package whose AMB merchant-callback flow <code>seamless-api</code>'s test suite exercises.</td></tr>
+          <tr><td><b>GGR</b></td><td>Gross Gaming Revenue — the base for agency commission (<code>commission-batch</code>).</td></tr>
+          <tr><td><b>Turnover</b></td><td>Total amount wagered. The base for <i>player</i> commission (<code>turnover-commission-batch</code>) and for turnover-type cashback promotions.</td></tr>
+          <tr><td><b>Cashback</b></td><td>Money credited back to a player. Two bases: <b>loss</b>-type (<code>cashback-batch</code>, weekly) and <b>turnover</b>-type (<code>turnover-commission-batch</code>, daily).</td></tr>
+          <tr><td><b>Referral tree</b></td><td>The parent/child structure players are credited up. Cashback walks it to the promotion's configured max level; turnover commission walks it to 3 levels.</td></tr>
+          <tr><td><b>Raindrop</b></td><td>A live-streaming giveaway mechanic. Modelled as a Redis key <code>raindrop:&lt;live&gt;:&lt;owner&gt;:&lt;raindrop&gt;</code> that <b>expires</b>; the expiry is the event.</td></tr>
+          <tr><td><b>Wheel of fortune / Daily check-in / Tournament</b></td><td>Campaign mechanics computed by <code>campaign-sub</code> off the event streams.</td></tr>
+          <tr><td><b>Micro-units</b></td><td><b>All money is a bigint in micro-units.</b> Divide by <code>1_000_000</code> to get THB. <code>live-sub</code> names it <code>CONVERT_RATIO</code>. A float in a money path is a bug.</td></tr>
+          <tr><td><b>Satang</b></td><td>Thai cents. <code>cashback-batch</code> drops contribution rows below 10,000 satang.</td></tr>
+          <tr><td><b>Invalid Game</b></td><td>A game/provider code that cannot be resolved to an <code>ofb_game</code> row with a current aggregator mapping. Treated as untrusted input: <b>no credit is ever allocated for it</b> — no score, checkin, promotion bonus or turnover (<code>campaign-sub/CONTEXT.md</code>).</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="tab-panel" hidden>
+      <p class="muted">These come up as often as the domain ones — see <a href="#pipeline">§05</a>.</p>
+      <table>
+        <thead><tr><th>Term</th><th>What it means here</th></tr></thead>
+        <tbody>
+          <tr><td><b>dev-cycle</b></td><td>The one workflow that takes a ticket from plan to ship across every repo it touches.</td></tr>
+          <tr><td><b>Adapter</b></td><td>A script under <code>scripts/{vcs,tracker,notify,observability}/</code>. The <b>only</b> sanctioned way to talk to GitLab, Jira, Slack or SigNoz.</td></tr>
+          <tr><td><b>Gate</b></td><td>A reviewing authority that must pass: <code>[gate:review]</code>, <code>[gate:guard]</code>, <code>[gate:perf]</code>, plus the test-suite gate.</td></tr>
+          <tr><td><b>Approval tick</b></td><td>The forge's own approve marker. A review that passed ends in one; the absence of one <i>is</i> the changes-requested signal.</td></tr>
+          <tr><td><b>Must-fix</b></td><td>A finding that blocks. Contrast a <i>fold-in</i>, a minor suggestion.</td></tr>
+          <tr><td><b>Blocking item</b></td><td>Something a budget could not close, <b>recorded</b> rather than silently dropped. It keeps a repo out of <code>ready</code>.</td></tr>
+          <tr><td><b><code>Human:</code></b></td><td>The prefix that makes a review-thread comment a blocking human directive (or, on an agent's own thread, a disposition that clears it).</td></tr>
+          <tr><td><b>green</b></td><td>A repo's own declared definition of "tests pass". ⚠️ Not currently readable — see <a href="#open-gaps">§09</a>.</td></tr>
+          <tr><td><b>Strangler / cutover / shadow mode</b></td><td>How we extract verticals out of the monolith: run the new consumer in shadow, flip a feature toggle to hand it the lease, flip back to roll back.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>

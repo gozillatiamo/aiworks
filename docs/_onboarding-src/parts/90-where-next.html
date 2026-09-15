@@ -1,0 +1,115 @@
+<section class="doc-section" data-section data-section-id="where-next" data-section-title="Where to look next — an annotated index">
+  <h2><span class="num">08</span>Where to look next</h2>
+
+  <p class="lead">An annotated index of everything this page summarised. Each entry says what the file
+     is and when you will actually need it, so you can stop reading this page and go to the real
+     source.</p>
+
+  <h3>8.1 Workspace root</h3>
+
+  <table>
+    <caption>The files at the top of <code>ai-workspace</code></caption>
+    <thead><tr><th>File</th><th>What it is</th><th>When you need it</th></tr></thead>
+    <tbody>
+      <tr><td><code>CLAUDE.md</code></td><td>The workspace contract: adapters, bans, language, notifications, the test-environment rule.</td><td>Before anything. It overrides default behaviour.</td></tr>
+      <tr><td><code>CONTEXT.md</code></td><td>The glossary — 581 lines. Sections: Language · Orchestration · Providers · Repos · Config · Agent harnesses.</td><td>Any time a word in standup means more than it looks like. The Orchestration section alone defines Workflow, dev-cycle, Review round, First pass, Re-visit, Review ledger, Frozen gate, Approval tick, Test-report comment, Thread resolution, Wave, Repo status, Repair loop, Cross-repo escalation, Blocking item, Advisory gate, Declared cannot, Durable record, Seal, Grace, Relay, Deferred scope.</td></tr>
+      <tr><td><code>README.md</code></td><td>Quick start.</td><td>First 30 minutes.</td></tr>
+      <tr><td><code>docs/aiworks.html</code></td><td><b>The full guide with diagrams.</b> The README says: when they disagree, trust this.</td><td>First week.</td></tr>
+      <tr><td><code>AGENTS.md</code></td><td>A symlink to <code>CLAUDE.md</code> (for Cursor and Codex).</td><td>Never directly.</td></tr>
+      <tr><td><code>workspace.config.example.yaml</code></td><td>The documented template every config key lives in.</td><td>When filling in the missing real config. ⚠️ Its values are defaults, not ours.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>8.2 <code>docs/adr/</code> — the ADRs a newcomer genuinely needs</h3>
+
+  <p>There are 37 (<code>0001</code>–<code>0037</code>). Start with these five; the rest are there when
+     you hit them.</p>
+
+  <table>
+    <caption>The five to read first</caption>
+    <thead><tr><th>ADR</th><th>Title</th><th>Why it matters to you</th></tr></thead>
+    <tbody>
+      <tr><td><b>0025</b></td><td><i>The run's base is state, and the PR is asserted against it</i></td><td>The base branch a run targets is recorded per repo, authoritative on resume, and moved only by <code>--accept-base-change</code>. Written after one ticket cost seven invocations and five human interventions because a base passed as free text was silently discarded.</td></tr>
+      <tr><td><b>0027</b></td><td><i>The review loop does not halt on a finding</i></td><td>Every stopping condition is a must-fix with a budget; what a budget cannot close is <b>recorded</b>. A recorded item is <b>not a pass</b>.</td></tr>
+      <tr><td><b>0028</b></td><td><i>The test-suite gate does not halt on a red</i></td><td>The same spine for the gate. The record is what keeps the merge shut — nothing else does any more.</td></tr>
+      <tr><td><b>0029</b></td><td><i>A reviewed-but-unresolved repo still gets the gate</i></td><td>Advisory mode: full triage and fixes, but no approve tick, no ticket move, no state row.</td></tr>
+      <tr><td><b>0037</b></td><td><i>A sealed subagent is relayed, not continued</i></td><td>Why an agent sometimes writes a handoff document and stops, and why its replacement starts from that file.</td></tr>
+    </tbody>
+  </table>
+
+  <p>Others worth knowing early: <b>0005</b> (deployed-environment triage and the production gate) ·
+     <b>0006</b> (config carries no comments) · <b>0007</b> / <b>0010</b> (read-only Kubernetes and
+     Cloud Monitoring identities) · <b>0018</b> (dev-cycle keeps its own run state) · <b>0019</b> (the
+     session orchestrates, never implements) · <b>0022</b> (the run ticks its own approval; the merge
+     stays human) · <b>0026</b> (a ticket is a record, not a transcript) · <b>0031</b> (a submodule
+     pin needs a pushed commit, not a merge — relevant the first time you touch <code>agent-db</code>
+     or <code>customization-widget</code>).</p>
+
+  <h3>8.3 <code>docs/agents/</code> — the always-on convention docs</h3>
+
+  <table>
+    <caption>Which convention doc, and when</caption>
+    <thead><tr><th>File</th><th>Read it when</th></tr></thead>
+    <tbody>
+      <tr><td><code>review-ledger.md</code></td><td>Before your first review, either side of it.</td></tr>
+      <tr><td><code>issue-tracker.md</code></td><td>Before your first ticket write. Covers the adapter-only rule, the status lifecycle, and the marker table.</td></tr>
+      <tr><td><code>human-review.md</code></td><td>Before you leave <i>or receive</i> a <code>Human:</code> comment.</td></tr>
+      <tr><td><code>loadtest-gate.md</code></td><td>QA, before your first load run. Also the home of the never-fail-open rule that binds <b>every</b> test-suite gate.</td></tr>
+      <tr><td><code>plan-artifacts.md</code></td><td>When you wonder where a plan lives and why it is not committed.</td></tr>
+      <tr><td><code>run-endings.md</code></td><td>Before asking why a run stopped.</td></tr>
+      <tr><td><code>submodules.md</code></td><td>Before touching <code>agent-db</code> or <code>customization-widget</code>.</td></tr>
+      <tr><td><code>workflow-resume.md</code></td><td>When resuming a run; a run keeps the config <b>and the base</b> it started with.</td></tr>
+      <tr><td><code>headroom.md</code></td><td><code>hcat</code> for a big file, never a bare <code>cat</code>; how to wait on a long run.</td></tr>
+      <tr><td><code>context-handoff.md</code></td><td>The 140k ceiling, the seal, and the relay.</td></tr>
+      <tr><td><code>language.md</code>, <code>register.md</code>, <code>caveman.md</code>, <code>ponytail.md</code>, <code>voice.md</code></td><td>The always-on output conventions. <code>ponytail</code> is YAGNI-for-code: reuse, stdlib before a dependency — and it shortens the implementation, never the requirement.</td></tr>
+      <tr><td><code>harnesses.md</code>, <code>cursor.md</code></td><td>If you work in Cursor or Codex: everything is a <b>generated mirror</b>; author on the Claude side, never hand-edit <code>.cursor/</code>, and open the <code>.code-workspace</code> <b>file</b>, not the folder.</td></tr>
+      <tr><td><code>doctor.md</code></td><td><code>aiworks fix</code> runs each finding's owner command <b>then re-checks</b>.</td></tr>
+      <tr><td><code>pii-provenance.md</code></td><td>Egress masks personal data only when a sanctioned production read returned it.</td></tr>
+      <tr><td><code>figma.md</code>, <code>image-generation.md</code>, <code>diagram-generation.md</code></td><td>Each behind its own <code>enabled</code> flag, default OFF.</td></tr>
+    </tbody>
+  </table>
+
+  <p>Also: <b><code>scripts/k8s/README.md</code></b> (read-only Kubernetes triage) and each adapter's
+     own <code>README.md</code> under
+     <code>scripts/{vcs,tracker,notify,observability}/</code>.</p>
+
+  <h3>8.4 Other workspace docs</h3>
+
+  <ul class="facts">
+    <li><b><code>docs/redis-stream-vs-kafka.html</code></b> — the Redis Streams versus Kafka
+        deliberation, in Thai. Verdict: <i>not worth moving, for now.</i></li>
+    <li><b><code>docs/brd/</code></b> — business requirement documents
+        (<code>core-sms-otp-api-v2.md</code>, <code>ofb-2188.md</code>, and others).</li>
+    <li><b><code>docs/retros/dev-cycle-multi-repo-retro.md</code></b> — the retro behind several of the
+        ADRs above.</li>
+    <li><b><code>agent_logs/</code></b> — real, uncommitted examples of every artifact type:
+        <code>OFB-2244-testcases.md</code>, <code>OFB-2244-automation-plan.md</code>,
+        <code>OFB-2145-DEV-CYCLE-SUMMARY.md</code>, many <code>*-PRD-SUMMARY.md</code>. The best way to
+        see what a good artifact looks like here.</li>
+  </ul>
+
+  <h3>8.5 Per-repo documentation</h3>
+
+  <p>Every repo has its own <code>CLAUDE.md</code> — <b>always your first read in that repo</b>.
+     Beyond that:</p>
+
+  <table>
+    <caption>Extra docs worth knowing, per repo</caption>
+    <thead><tr><th>Repo</th><th>Extra docs worth knowing</th></tr></thead>
+    <tbody>
+      <tr><td><code>agent-webservice</code></td><td><code>.claude/rules/architecture.md</code> (the sharded multi-tenant data model, the <b>four shard-resolution consumers</b>, the <code>src/</code> layout), <code>.claude/rules/bet.md</code> (the bet transaction flow and which route/service functions handle third-party bets), <code>.claude/rules/aggregator_proxy.md</code>, <code>.claude/rules/coding_standards/</code>, <code>.claude/rules/tracing_logging/</code>, plus <code>CONTEXT.md</code>, <code>CONTEXT-MAP.md</code>, <code>CONTEXT-payments.md</code>, <code>CONTEXT-site-customization.md</code>, and the aggregator specs under <code>docs/aggregator_implementation_docs/</code>.</td></tr>
+      <tr><td><code>bet-aggregator</code></td><td><b><code>.claude/rules/redis-model.md</code></b> — the Redis key conventions <i>and</i> the production <code>MAXLEN</code> sizing analysis quoted in <a href="#runtime">§04.2</a>. Read it before changing any stream. Also <code>.claude/rules/deployment.md</code>.</td></tr>
+      <tr><td><code>bet-commission-sub</code></td><td><code>README.md</code> (what it writes, the three modes, the full env-var table), <code>docs/adr/0001-extracted-commission-consumer.md</code> (read before changing the lease, the marker, or shadow mode), <code>.claude/rules/commission-write-path.md</code> (read before touching <code>services/</code>, <code>dao/</code>, <code>redis_util.rs</code> or <code>constant.rs</code>).</td></tr>
+      <tr><td><code>campaign-sub</code></td><td><code>CONTEXT.md</code> (defines <b>Invalid Game</b>), <code>.claude/rules/config.md</code> (the repo ships no <code>.env.example</code>).</td></tr>
+      <tr><td><code>live-sub</code></td><td><code>.claude/rules/</code>: <code>architecture.md</code> (the three worker loops), <code>build-run-test.md</code>, <code>database-and-sharding.md</code>, <code>integrations-and-observability.md</code>, <code>conventions-and-ci.md</code>.</td></tr>
+      <tr><td><code>turnover-commission-batch</code></td><td><b><code>docs/player-commission-turnover-as-is.md</code></b> — as-is behaviour with file:line citations plus known gaps (double-pay risk, no backfill, hard-coded Slack webhook). Read it <b>first</b>.</td></tr>
+      <tr><td><code>agent-db</code></td><td><code>config/README.md</code>; the changelog families under <code>changelog/{master-agent,master-lotto,shard-1}/</code>.</td></tr>
+      <tr><td><code>backoffice</code></td><td><code>docs/legacy-project-instructions.md</code> — the original architecture write-up; <b>note it is aspirational in places</b> (the code is on Next 14 and uses React Context, not Zustand).</td></tr>
+      <tr><td><code>seamless-api</code></td><td><code>README.md</code> plus <code>app/README.md</code> (test-suite internals); <code>.claude/rules/{docs-mirror,test-suite,deploy}.md</code>.</td></tr>
+      <tr><td><code>mock-agency-api</code></td><td><b><code>README.md</code> is the endpoint spec</b>; <code>.claude/rules/mockoon-editing.md</code>.</td></tr>
+      <tr><td><code>dev-script</code></td><td><code>.claude/rules/pg-tshoot.md</code>, <code>.claude/rules/retry-amb-callback.md</code>, <code>.claude/rules/get-amb-bet-detail.md</code>, <code>docs/amb-integration-identifiers.md</code>.</td></tr>
+      <tr><td>Cypress suites</td><td><code>.claude/rules/page-objects.md</code>, <code>writing-tests.md</code> / <code>writing-specs.md</code>, <code>support-data-db.md</code> / <code>database.md</code>, <code>environments.md</code> / <code>environments-and-auth.md</code>, <code>api_newman.md</code>; <code>agent-paotung-cypress/.claude/skills/run-agent-paotung-cypress/SKILL.md</code> for flakes and preflight verdicts.</td></tr>
+      <tr><td><code>ofb-k6-loadtests</code></td><td><code>.claude/rules/scenario-conventions.md</code>, <code>data-fixtures.md</code>, <code>code-style.md</code>.</td></tr>
+    </tbody>
+  </table>
+</section>
