@@ -99,7 +99,7 @@ export const meta = {
 // invoke the workflow BY NAME (a fresh run). Never edit a constant in a persisted run script:
 // docs/agents/workflow-resume.md says why, and what it cost.
 // >>> AIWORKS:CONFIG START — generated from workspace.config.yaml; do not edit by hand <<<
-const TICKET_PREFIX = 'OFB'
+const TICKET_PREFIX = 'OFB,OC'
 const AUTO_MERGE = false        // from workspace.config.yaml vcs.auto_merge; per-repo override via REPOS[id].autoMerge
 const AUTO_APPROVE_PLAN = false // from workspace.config.yaml planning.auto_approve; false ⇒ halt after Kickoff (re-run with --approve-plan)
 const PLAN_TO_HTML = false     // from workspace.config.yaml planning.to_html; true ⇒ planners also render the plan to interactive HTML
