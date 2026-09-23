@@ -16,6 +16,8 @@ adapter in `scripts/tracker/`, which dispatches by `TRACKER_PROVIDER`
 |---|---|
 | Read a ticket | `scripts/tracker/get-ticket-details.sh <KEY>` |
 | Read comments | `scripts/tracker/get-ticket-comments.sh [--deep] <KEY>` |
+| Search / dedup | `scripts/tracker/find-tickets.sh --query <token> [--type …] [--open\|--done]` |
+| Tickets in one release | `scripts/tracker/find-tickets.sh --fix-version <id\|name> [--json]` — Jira only (`fixVersion =`); Notion/Linear refuse the flag rather than return an unfiltered list |
 | Set status/fields | `scripts/tracker/upsert-ticket-details.sh <KEY> --status … --priority … --title … --description …` |
 | Set project + label | `scripts/tracker/upsert-ticket-details.sh <KEY> --project "<name>" --label <name>` (Jira ignores `--project` and says so — the project is `JIRA_PROJECT_KEY` at create) |
 | Set estimate points | `scripts/tracker/upsert-ticket-details.sh <KEY> --dev-points <n> --qa-points <n> --estimate-reason-file <r.md>` |
@@ -117,6 +119,10 @@ it can re-parent it under the new epic instead).
 - **Ticket id format:** `<PREFIX>-<n>` (e.g. `FM-9`, `APP-123`). The id regex is
   `<PREFIX>-\d+`. A bare number is accepted (Notion: looked up by the unique-id
   property; Jira/Linear: expanded with `JIRA_PROJECT_KEY` / `LINEAR_TEAM_KEY`).
+  `tracker.ticket_prefix` may name **several** projects, comma-separated (`FM,OPS`):
+  every listed prefix parses wherever a key is recognised, and the **first** is the one
+  a bare number expands against, since an adapter env var holds exactly one key. An
+  explicit `KEY-123` reaches any project the credentials can see, listed or not.
 - **Notion only:** tasks database id = `<NOTION_DB_ID>`; unique-id property =
   `<NOTION_ID_PROP, default "Task ID">`. Never write `Task ID` or `Updated at`
   (read-only / auto).
