@@ -25,7 +25,7 @@ observability:
 
 tracker:
   provider: jira
-  ticket_prefix: OFB
+  ticket_prefix: OFB,OC
   base_url: "https://bluepi.atlassian.net"
   statuses:
     to_do:   "TO DO"
