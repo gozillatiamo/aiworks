@@ -64,6 +64,7 @@
       "Read(**/id_ed25519)",
       "Read(**/id_rsa)",
       "Read(**/secrets/**)",
+      "Read(**/socks.auth)",
       "Read(/etc/**)",
       "Read(~/.aws/**)",
       "Read(~/.claude/**)",
@@ -73,6 +74,7 @@
       "Shell(git push -f *)",
       "Shell(hcat *.env)",
       "Shell(hcat *.env.*)",
+      "Shell(hcat *socks.auth)",
       "Shell(kubectl *)",
       "Shell(rm -rf /*)",
       "Shell(rm -rf ~*)",
@@ -81,6 +83,7 @@
       "Write(**/.env.amb)",
       "Write(**/.env.local)",
       "Write(**/.envrc)",
+      "Write(**/socks.auth)",
       "Write(~/.aws/**)",
       "Write(~/.ssh/**)"
     ]
