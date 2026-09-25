@@ -35,9 +35,14 @@ from __future__ import annotations
 import os
 import sys
 
-DSN_VAR = "PGSTG_DSN"
-DB_MAD_VAR = "PGSTG_DB_MAD"
-DB_ASS_FMT_VAR = "PGSTG_DB_ASS_FMT"
+DSN_VAR = "PGSTG_DSN"  # base DSN for a single staging instance
+TARGET_PREFIX = "PGSTG_"  # per-target DSN: PGSTG_<NAME>
+DB_PREFIX = "PGSTG_DB_"  # database for a target on the base DSN: PGSTG_DB_<NAME>
+# Shard targets (`shard_<hex>`, declared on the prod side) map to one database pattern instead
+# of sixteen PGSTG_DB_SHARD_<HEX> lines: `%s` is the hex. An explicit PGSTG_DB_<NAME> still wins.
+DB_SHARD_FMT_VAR = "PGSTG_DB_SHARD_FMT"
+DEFAULT_DB_SHARD_FMT = "shard_%s"
+_SHARD_KEY_RE = re.compile(r"^shard_([0-9a-f])$")
 
 DEFAULT_DB_MAD = "mad"
 DEFAULT_DB_ASS_FMT = "shard_%s"
@@ -66,14 +71,75 @@ def dbname(key: str) -> str:
     return db_ass_fmt()[0].replace(SHARD_TOKEN, shard)
 
 
-def describe() -> str:
-    """One line naming the resolved mapping and where each half came from — for selftests."""
-    mad, mad_env = db_mad()
-    fmt, fmt_env = db_ass_fmt()
-    return (
-        f"mad -> {mad} ({'env' if mad_env else 'default'}), "
-        f"shard h -> {fmt.replace(SHARD_TOKEN, 'h')} ({'env' if fmt_env else 'default'})"
-    )
+def dbname(name: str) -> str:
+    """The staging database for a target — the configured override, else the shard pattern for
+    a `shard_<hex>` key, else the target name."""
+    override = os.environ.get(db_var(name))
+    if override:
+        return override
+    key = name.strip().lower()
+    m = _SHARD_KEY_RE.match(key)
+    if m:
+        return os.environ.get(DB_SHARD_FMT_VAR, DEFAULT_DB_SHARD_FMT).replace("%s", m.group(1))
+    return key
+
+
+def base_dsn() -> str | None:
+    return os.environ.get(DSN_VAR) or None
+
+
+def configured(name: str) -> bool:
+    """Whether this machine can reach that staging target at all (booleans only, never a DSN)."""
+    return bool(os.environ.get(target_var(name)) or base_dsn())
+
+
+def configured_targets() -> list[str]:
+    """Staging target names this machine declares EXPLICITLY — every `PGSTG_<NAME>` DSN plus every
+    `PGSTG_DB_<NAME>` mapping. With only a base DSN set, any target name resolves, so the list is
+    what was named, not what is reachable."""
+    names = set()
+    for k, v in os.environ.items():
+        if not v or k in RESERVED:
+            continue
+        if k.endswith(TUNNEL_SUFFIX):
+            continue  # PGSTG_<NAME>_TUNNEL is a tunnel sidecar, not a target DSN
+        if k.startswith(DB_PREFIX):
+            names.add(k[len(DB_PREFIX):].lower())
+        elif k.startswith(TARGET_PREFIX):
+            names.add(k[len(TARGET_PREFIX):].lower())
+    return sorted(names)
+
+
+def dsn(name: str) -> str:
+    """The read-only DSN for one staging target. Raises with the variable to set when neither a
+    per-target DSN nor a base DSN is configured."""
+    key = name.strip().lower()
+    explicit = os.environ.get(target_var(key))
+    if explicit:
+        return explicit
+    base = base_dsn()
+    if not base:
+        raise ValueError(
+            f"staging target {key!r} has no DSN — set {target_var(key)}, or set {DSN_VAR} once "
+            f"(one instance, one database per target; override the database with {db_var(key)}). "
+            "Use a read-only account, same rule as prod."
+        )
+    # make_conninfo rather than string surgery: it accepts both the URL and keyword DSN forms, and
+    # the base DSN is written by hand into a file nobody may read back to check.
+    from psycopg.conninfo import make_conninfo
+
+    return make_conninfo(base, dbname=dbname(key))
+
+
+def describe(name: str = "") -> str:
+    """One line describing how staging resolves — for selftest output."""
+    base = "set" if base_dsn() else "unset"
+    named = configured_targets()
+    out = f"{DSN_VAR} {base}; named targets: {', '.join(named) if named else 'none'}"
+    if name:
+        via = target_var(name) if os.environ.get(target_var(name)) else f"{DSN_VAR} + db {dbname(name)}"
+        out += f"; {name} -> {via}"
+    return out
 
 
 def _selftest() -> int:
@@ -103,8 +169,17 @@ def _selftest() -> int:
             dbname("mad") == dbname("ass_b") == "ofb_staging",
         )
 
-        os.environ[DB_ASS_FMT_VAR] = "odd%name_%s"  # a stray % must not raise
-        check("stray % in the pattern is literal", dbname("ass_c") == "odd%name_c", dbname("ass_c"))
+        # shard keys: one pattern, not sixteen PGSTG_DB_SHARD_<HEX> lines
+        os.environ.pop(DB_SHARD_FMT_VAR, None)
+        check("shard_a defaults to shard_a", dbname("shard_a") == "shard_a", dbname("shard_a"))
+        os.environ[DB_SHARD_FMT_VAR] = "tenant_%s"
+        check("PGSTG_DB_SHARD_FMT maps shard_3", dbname("shard_3") == "tenant_3", dbname("shard_3"))
+        os.environ[DB_SHARD_FMT_VAR] = "odd%name_%s"
+        check("a stray % is literal", dbname("shard_c") == "odd%name_c", dbname("shard_c"))
+        os.environ.pop(DB_SHARD_FMT_VAR, None)
+
+        os.environ[TARGET_PREFIX + "MAIN"] = "postgresql://ro:pw@other:5432/whatever"
+        check("per-target DSN wins over the base", dsn("main").startswith("postgresql://ro:pw@other"))
 
         os.environ[DB_ASS_FMT_VAR] = "shard_%s"
         check("every hex maps to a distinct database",

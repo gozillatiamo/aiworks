@@ -112,23 +112,18 @@ same `target` selectors work unchanged — `list_targets` shows the resolved dat
 
 Every data tool also takes **`target`** or **`agency_id`** (exactly one):
 
-- **`target="mad"`** — the master DB. Explicit only; it is never resolved from an agency id,
-  so shard traffic can't accidentally hit the master.
-- **`target="<hex>"`** — a specific shard, `0`–`f`.
-- **`agency_id="<id>"`** — resolves to the shard = the **first character** of the agency id.
-  Use `resolve_shard` first if you want to confirm the mapping before querying.
+A target is just a database — nothing about the topology is assumed until it is declared. If
+your data is split across several databases, each is its own target (`target="shard0"`, …); to
+compare a record across them, query each explicitly and say you did — don't pretend one database
+is the whole picture. When you only have an inner-system identifier (e.g. a `*_code`) and don't
+know which target holds it, resolve it from whatever registry your schema uses before a blind
+fan-out.
 
-**Which one?** If the question is scoped to an agency/player, pass `agency_id` and let it
-resolve. If it's about master/global data, use `mad`. If you must compare a record across
-the fleet, fan out over shards `0`–`f` explicitly and say so — don't pretend one shard is
-the whole picture.
-
-**Resolving a target from a `player_code`.** OFB `player_code`s begin with their 5-char
-**`site_code`** — e.g. `GC78900000021` → site `GC789` (`ABCDE00000001` → `ABCDE`). When you
-only have a player_code and need the shard, resolve that site to its `agency_id` (the
-`master_site` registry on `mad` maps sites to agencies), then the shard is `agency_id[0]` as
-above. This beats a blind 16-shard fan-out — reach for the fan-out only when the site/agency
-genuinely can't be resolved.
+When the `.env` **declares shard roles** (`PGPROD_SHARD_<HEX>`, `PGPROD_<LABEL>_SHARD_<HEX>`, or
+`PGPROD_<NAME>_SHARD=<hex>` — see "Shards (optional)" in `scripts/db/README.md`), `target="<hex>"`
+selects that shard and `resolve_shard(routing_key)` derives it from the identifier's first
+character; every data tool then takes `routing_key=` in place of `target=`. A shard `list_targets`
+reports with `conflict: [vars]` is deliberately unconfigured — fix the `.env`, never guess.
 
 ## Workflow
 
@@ -143,11 +138,13 @@ genuinely can't be resolved.
 5. **Check the plan** with `explain_query` if a query is slow or you're unsure it's indexed
    — plan-only first.
 6. **Interpret**: state what the data shows and the finding (root cause / confirmation /
-   refutation), tied to the specific **env**, target, and rows you saw. If it grounds a ticket or
-   fix, hand that off — this skill does not write code or change any environment.
-7. **Teardown**: call `disconnect` to close every pool (both envs) **and any open tunnel
-   sidecars**. Always do this when the investigation is done — it leaves zero open connections and
-   zero tunnel processes. Call `tunnel_status` afterwards to confirm the local port was released.
+   refutation), tied to the specific target and rows you saw. If it grounds a ticket or fix,
+   hand that off — this skill does not write code or change prod.
+7. **Teardown**: call `disconnect` to close every prod pool **and any open tunnel sidecars**.
+   Always do this when the investigation is done — it leaves zero open connections to prod and
+   zero tunnel processes — except an adopted gost (a person's own), which is reported under
+   `adopted_left_running` and left running on purpose. Call `tunnel_status` afterwards to
+   confirm the local port was released.
 
 ## Persisting to a local repro (developer, `/diagnosing-bugs` only)
 Reading here is transient and read-only. If a bug needs the *actual* rows reproduced against local
@@ -163,19 +160,25 @@ verbatim. Never hand-craft local `INSERT`s from deployed values. Investigation a
 Some targets require a `gcloud compute ssh` port-forward because the Postgres host is inside a
 VPC. These are declared in `scripts/db/.env` as `PGPROD_<NAME>_TUNNEL=...` sidecars. When one
 is configured, the MCP opens and manages the tunnel automatically — you do not need a `gcloud`
-grant.
+grant. Targets may instead ride the shared `gost` SOCKS forwarder (`tunnel=gost` — one process
+for every gost target, stopped when the last one closes); a missing `gost` binary fails loudly
+with `brew install gost` and a pointer to `scripts/db/README.md`.
 
 - **`list_targets`** includes `tunnel_open` per entry when a sidecar is declared.
-- **`tunnel_status`** shows open tunnels, pid, idle time and time-to-reap mid-session.
-- **`disconnect`** closes both pools and tunnels and returns a `tunnels_closed` key.
+- **`tunnel_status`** shows open tunnels, pid, `owner` (`self` | `adopted`), idle time and
+  time-to-reap mid-session.
+- **`disconnect`** closes both pools and tunnels and returns a `tunnels_closed` key, plus
+  `adopted_left_running` for any adopted gost it left untouched.
 
 **Port-in-use failure:** if `127.0.0.1:<local>` is already listening when the MCP tries to
-open a tunnel, the call fails with a clear error naming `scripts/db/tunnel.sh status|kill`.
-This means a previous session's tunnel is orphaned. The remedy is human-only:
+open a tunnel, the call fails with a clear error naming `scripts/db/tunnel.sh status|kill` —
+a listener the MCP could not identify as this `gost.yaml`'s gost (the error names the failed
+condition), or a gcloud port already taken. A gost a person started for themselves is instead
+adopted: used for connecting, never stopped. The remedy for the rest is human-only:
 
 ```bash
-scripts/db/tunnel.sh status     # see what is open
-scripts/db/tunnel.sh kill       # clear orphans
+scripts/db/tunnel.sh status     # see what is open, each gost labelled by owner
+scripts/db/tunnel.sh kill       # clear orphans — a manual gost is spared
 ```
 
 This script is not granted to agents. See `docs/adr/0017`.
