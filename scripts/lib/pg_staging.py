@@ -1,38 +1,39 @@
-"""pg_staging — how a triage target maps to a database name on the STAGING Postgres instance.
+"""pg_staging — how a triage target resolves to a DSN on the STAGING Postgres.
 
-Staging is ONE instance holding every database, so a target is just a dbname on the single
-`PGSTG_DSN` base connection. Which dbnames those are is deployment-specific — one org runs
-`mad` + `shard_0…f`, another `master` + `players_a…`, another a single database for everything —
-so the mapping is CONFIGURED, not compiled in:
+Production targets are one DSN each (`PGPROD_<NAME>`), because a production fleet is usually
+several hosts. Staging is commonly the opposite: ONE instance holding a database per target. Both
+shapes are supported, checked in this order:
 
-    PGSTG_DSN          the base DSN (host/user/params). Its dbname is irrelevant and replaced.
-    PGSTG_DB_MAD       database for target="mad"                        (default `mad`)
-    PGSTG_DB_ASS_FMT   database for a shard, with `%s` = the shard hex  (default `shard_%s`)
+    PGSTG_<NAME>       a full DSN for that target — always wins, for a staging split across hosts
+    PGSTG_DSN          a base DSN for the whole instance; this module swaps in the dbname
+    PGSTG_DB_<NAME>    the database that target lives in on that base DSN (default: the target name)
 
-Examples:
+So a staging that mirrors prod host-for-host declares `PGSTG_MAIN`, `PGSTG_SECONDARY`, …; a staging
+that is one instance with many databases declares `PGSTG_DSN` once and, only where the database is
+not simply the target name, a `PGSTG_DB_<NAME>` line. Neither shape is compiled in.
 
-    PGSTG_DB_MAD=master        PGSTG_DB_ASS_FMT=players_%s   -> master, players_a
-    PGSTG_DB_MAD=ofb_staging   PGSTG_DB_ASS_FMT=ofb_staging  -> one database for every target
-                                                                (no `%s` = no substitution)
+    PGSTG_DSN=postgresql://ro:pw@stg:5432/postgres?sslmode=require
+    # target="main"    -> database `main`
+    # target="shard0"  -> database `shard0`
+    PGSTG_DB_SHARD0=shard_0        # ...unless you say otherwise
 
 It lives in `scripts/lib/` because two tools must agree on it exactly: the read-only triage MCP
 (`scripts/db/pg_triage_mcp.py`) and the repro seeder (`scripts/db/prod_repro_seed.py`). Two copies
-of this mapping would mean the seeder pulling from a different database than the one triage read.
-
-`%s` is substituted by plain string replacement, not `%`-formatting, so a dbname containing a
-stray `%` cannot raise mid-triage.
+would mean the seeder pulling from a different database than the one triage read.
 
   python3 scripts/lib/pg_staging.py            # the mapping as the CURRENT SHELL env resolves it
-  python3 scripts/lib/pg_staging.py --selftest # mapping cases, no DB access
+  uv run --with "psycopg[binary]" python scripts/lib/pg_staging.py --selftest   # resolution cases,
+                                               # no DB access (psycopg supplies make_conninfo)
 
-The standalone view above reads the process environment only — it does NOT load
-`scripts/db/.env` (that file is the servers' to read). To see the mapping the servers will
-actually use, run `uv run scripts/db/pg_triage_mcp.py --selftest`.
+The standalone view reads the process environment only — it does NOT load `scripts/db/.env` (that
+file is the servers' to read). For the mapping the servers will use, run
+`uv run scripts/db/pg_triage_mcp.py --selftest`.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 DSN_VAR = "PGSTG_DSN"  # base DSN for a single staging instance
@@ -44,31 +45,30 @@ DB_SHARD_FMT_VAR = "PGSTG_DB_SHARD_FMT"
 DEFAULT_DB_SHARD_FMT = "shard_%s"
 _SHARD_KEY_RE = re.compile(r"^shard_([0-9a-f])$")
 
-DEFAULT_DB_MAD = "mad"
-DEFAULT_DB_ASS_FMT = "shard_%s"
+# `PGSTG_DSN` and `PGSTG_DB_*` share the target prefix, so they must never be read as targets
+# named "dsn" / "db_…". A target you actually want to call "dsn" is the one name this scheme
+# cannot express — call it something else.
+RESERVED = {DSN_VAR}
 
-SHARD_TOKEN = "%s"
-HEX = "0123456789abcdef"
-
-
-def db_mad() -> tuple[str, bool]:
-    """(database for MAD, came_from_env)."""
-    v = os.environ.get(DB_MAD_VAR)
-    return (v, True) if v else (DEFAULT_DB_MAD, False)
-
-
-def db_ass_fmt() -> tuple[str, bool]:
-    """(shard database pattern, came_from_env)."""
-    v = os.environ.get(DB_ASS_FMT_VAR)
-    return (v, True) if v else (DEFAULT_DB_ASS_FMT, False)
+# `PGSTG_<NAME>_TUNNEL` is a tunnel sidecar, not a target DSN. It must be excluded from the
+# configured-target enumeration so a variable like `PGSTG_MAIN_TUNNEL` never becomes a phantom
+# target named "main_tunnel". A target may not be *named* "…_tunnel" for the same reason
+# `dsn` is in RESERVED — the suffix is claimed by the sidecar scheme.
+TUNNEL_SUFFIX = "_TUNNEL"
 
 
-def dbname(key: str) -> str:
-    """The staging database for a target key ('mad' | 'ass_<hex>' | a bare hex)."""
-    if key == "mad":
-        return db_mad()[0]
-    shard = key[4:] if key.startswith("ass_") else key
-    return db_ass_fmt()[0].replace(SHARD_TOKEN, shard)
+def _suffix(name: str) -> str:
+    return re.sub(r"[^A-Z0-9]+", "_", name.strip().upper())
+
+
+def target_var(name: str) -> str:
+    """Env var holding a full DSN for one staging target: 'main' -> PGSTG_MAIN."""
+    return TARGET_PREFIX + _suffix(name)
+
+
+def db_var(name: str) -> str:
+    """Env var holding the database name for one target on the base DSN."""
+    return DB_PREFIX + _suffix(name)
 
 
 def dbname(name: str) -> str:
@@ -151,23 +151,26 @@ def _selftest() -> int:
             failures += 1
         print(f"  {'ok  ' if cond else 'FAIL'} {label}{(' — ' + detail) if detail else ''}")
 
-    saved = {k: os.environ.pop(k, None) for k in (DB_MAD_VAR, DB_ASS_FMT_VAR)}
+    saved = {k: v for k, v in os.environ.items() if k.startswith(TARGET_PREFIX)}
+    for k in saved:
+        os.environ.pop(k, None)
     try:
-        check("default mad", dbname("mad") == "mad", dbname("mad"))
-        check("default shard", dbname("ass_a") == "shard_a", dbname("ass_a"))
-        check("bare hex accepted", dbname("f") == "shard_f", dbname("f"))
+        check("nothing configured -> not reachable", not configured("main"))
+        try:
+            dsn("main")
+            check("unconfigured target raises", False)
+        except ValueError as exc:
+            check("unconfigured target raises", "PGSTG_MAIN" in str(exc) and DSN_VAR in str(exc))
 
-        os.environ[DB_MAD_VAR] = "master"
-        os.environ[DB_ASS_FMT_VAR] = "players_%s"
-        check("env override mad", dbname("mad") == "master", dbname("mad"))
-        check("env override shard", dbname("ass_3") == "players_3", dbname("ass_3"))
+        os.environ[DSN_VAR] = "postgresql://ro:pw@stg:5432/postgres"
+        check("base DSN makes any target reachable", configured("main") and configured("shard0"))
+        check("dbname defaults to the target name", dbname("shard0") == "shard0", dbname("shard0"))
+        check("base DSN keeps host, swaps dbname",
+              "host=stg" in dsn("main") and "dbname=main" in dsn("main"), dsn("main"))
 
-        os.environ[DB_MAD_VAR] = "ofb_staging"
-        os.environ[DB_ASS_FMT_VAR] = "ofb_staging"  # no %s: one database for every target
-        check(
-            "pattern without %s maps every target to one database",
-            dbname("mad") == dbname("ass_b") == "ofb_staging",
-        )
+        os.environ[DB_PREFIX + "SHARD0"] = "shard_0"
+        check("PGSTG_DB_<NAME> overrides the database", dbname("shard0") == "shard_0")
+        check("override reaches the DSN", "dbname=shard_0" in dsn("shard0"), dsn("shard0"))
 
         # shard keys: one pattern, not sixteen PGSTG_DB_SHARD_<HEX> lines
         os.environ.pop(DB_SHARD_FMT_VAR, None)
@@ -181,15 +184,25 @@ def _selftest() -> int:
         os.environ[TARGET_PREFIX + "MAIN"] = "postgresql://ro:pw@other:5432/whatever"
         check("per-target DSN wins over the base", dsn("main").startswith("postgresql://ro:pw@other"))
 
-        os.environ[DB_ASS_FMT_VAR] = "shard_%s"
-        check("every hex maps to a distinct database",
-              len({dbname(f"ass_{h}") for h in HEX}) == len(HEX))
+        check("named targets are listed", configured_targets() == ["main", "shard0"],
+              str(configured_targets()))
+        os.environ.pop(DSN_VAR)
+        check("a named target works with no base DSN", dsn("main").endswith("/whatever"))
+        try:
+            dsn("shard0")  # only a DB-name mapping, no DSN anywhere
+            check("a db-name mapping alone is not a DSN", False)
+        except ValueError:
+            check("a db-name mapping alone is not a DSN", True)
+
+        # TUNNEL_SUFFIX filter: a _TUNNEL sidecar must never become a target name
+        os.environ[TARGET_PREFIX + "MAIN_TUNNEL"] = "tunnel=gcloud;host=h;local=15500;vm=v"
+        targets_with_sidecar = configured_targets()
+        check("_TUNNEL sidecar is not a target name", "main_tunnel" not in targets_with_sidecar,
+              str(targets_with_sidecar))
     finally:
-        for k, v in saved.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
+        for k in [k for k in os.environ if k.startswith(TARGET_PREFIX)]:
+            os.environ.pop(k, None)
+        os.environ.update(saved)
 
     print("selftest ok" if not failures else f"{failures} check(s) FAILED")
     return 1 if failures else 0
@@ -198,6 +211,5 @@ def _selftest() -> int:
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
         raise SystemExit(_selftest())
-    print(f"{DSN_VAR}: {'set' if os.environ.get(DSN_VAR) else 'unset'}")
-    print(f"mapping: {describe()}")
+    print(describe())
     raise SystemExit(0)

@@ -110,7 +110,8 @@ same `target` selectors work unchanged — `list_targets` shows the resolved dat
 
 ## Choosing the target
 
-Every data tool also takes **`target`** or **`agency_id`** (exactly one):
+Every data tool also takes **`target`** or **`routing_key`** (exactly one). In OFB the
+`routing_key` is the `agency_id` (its first character is the shard hex) and MAD is `target="mad"`.
 
 A target is just a database — nothing about the topology is assumed until it is declared. If
 your data is split across several databases, each is its own target (`target="shard0"`, …); to
