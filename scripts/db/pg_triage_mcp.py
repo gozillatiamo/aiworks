@@ -10,50 +10,50 @@
 # # The <2 bound is load-bearing: mcp 2.0 removed `mcp.server.fastmcp`, so an unbounded `mcp>=1.2`
 # # resolves to a release this file cannot import. It only looks fine on a machine whose uv cache
 # # still holds a 1.x environment — a fresh clone gets ModuleNotFoundError on the import below.
-"""pg-triage — on-demand, READ-ONLY MCP wrapper over the OFB deployed Postgres (STAGING + PROD).
+"""pg-triage — on-demand, READ-ONLY MCP wrapper over the DEPLOYED Postgres (staging + production).
 
 One MCP process, two environments, many targets. Both axes are chosen *per call* and neither is
 ever baked into the process or defaulted:
 
   - `env`    — "staging" or "prod". REQUIRED on every data tool: an unnamed environment is an
                error, never a guess, so production is only ever reached by asking for it.
-  - `target` — which database inside that environment:
-                 MAD  the master DB. Reachable only by explicit `target="mad"`; never
-                      auto-resolved, so player-shard traffic can't land on the master.
-                 ASS  16 player shards addressed by hex 0-f (shard = first char of an agency id).
+  - `target` — a named database inside that environment. Prod targets are one DSN each
+               (`PGPROD_<NAME>` → `target="<name>"`); staging can be the same shape
+               (`PGSTG_<NAME>`) or ONE instance holding a database per target — set `PGSTG_DSN`
+               once and the database defaults to the target name (override per target with
+               `PGSTG_DB_<NAME>`). See scripts/lib/pg_staging.py.
 
-Topology differs per environment, and only the DSN lookup knows it:
-  - prod    — a fleet of hosts (1 host holds 2 shards, so 0-f live across ASS1-8). One DSN per
-              target: `PGPROD_MAD` / `PGPROD_ASS_<HEX>`.
-  - staging — ONE instance holding every database. One base DSN, `PGSTG_DSN`, whose dbname this
-              server swaps per target — 17 near-identical lines in a .env would be noise, and a
-              file nobody may read is a bad place for noise. WHICH dbnames is deployment-specific,
-              so it is configured too (`PGSTG_DB_MAD` / `PGSTG_DB_ASS_FMT`, defaulting to `mad` /
-              `shard_<hex>`); see scripts/lib/pg_staging.py.
+There is **no sharding scheme baked in here** — it fits any topology. If your data is sharded
+or split across several databases, declare one target per database (`PGPROD_SHARD0` →
+`target="shard0"`, …) and address each explicitly; a fan-out is just a query per target.
+
+Targets resolve to read-only DSNs loaded from `scripts/db/.env` *by this process* — the
+credentials never pass through the agent, the MCP config, or the transcript. Callers pass an
+`env` + `target`; the DSN lookup and connection stay inside the server.
 
 Safety is layered, because a production database behind an AI tool is a real risk:
   1. Production is gated by policy, checked in-process before any DSN lookup or connection
-     (`scripts/lib/triage_policy.py` → `triage.prod`, local-first). Credentials being present is
-     not permission; staging needs no opt-in.
-  2. Every DSN — staging included — MUST use a read-only DB role. That is the actual guarantee.
+     (`scripts/lib/triage_policy.py` → `triage.prod`, read local-first). Credentials being
+     present is not permission. Staging needs no opt-in: it is not the production boundary.
+  2. The DSNs must use a read-only DB role — staging included. This is the actual guarantee.
   3. Every connection is opened with `default_transaction_read_only=on`, a 15s
-     `statement_timeout`, and an idle-transaction timeout — a backstop that makes the DB itself
-     reject any write (including writable CTEs) with a clear error.
-  4. `execute_sql` only accepts SELECT / WITH / TABLE / VALUES, a single statement, and paginates
-     results at 200 rows/page so a fat table can't flood the context.
+     `statement_timeout`, and an idle-transaction timeout — a backstop that makes the DB
+     itself reject any write (including writable CTEs) with a clear error.
+  4. `execute_sql` only accepts SELECT / WITH / TABLE / VALUES, a single statement, and
+     paginates results at 200 rows/page so a fat table can't flood the context.
   5. PII provenance is PROD-ONLY. Rows a prod target returns are fed to the vault
-     (`scripts/lib/pii_provenance.py`) as keyed hashes — never values — which is what makes the
+     (scripts/lib/pii_provenance.py) as keyed hashes — never values — which is what makes the
      egress redaction in the tracker / notify adapters prod-specific: they mask a personal value
      if and only if production is where it came from. Staging rows are never vaulted, so
      identical-looking staging or local data flows untouched. Every result says which happened
-     (`env` + `pii_vaulted`). See docs/agents/pii-provenance.md and docs/adr/0005.
+     (`env` + `pii_vaulted`). See docs/agents/pii-provenance.md.
 
-Pools are lazy (min_size=0): the process holds zero connections until a tool is actually called,
-and `disconnect()` drops every pool so nothing lingers after a triage job — the "down the MCP
-when done" teardown, without needing to kill the Claude-managed process.
+Pools are lazy (min_size=0): the process holds zero connections until a tool is actually
+called, and `disconnect()` drops every pool so nothing lingers after a triage job — the "down
+the MCP when done" teardown, without needing to kill the managed process.
 
-  uv run scripts/db/pg_triage_mcp.py --selftest          # deps + config + policy, no DB access
-  uv run scripts/db/pg_triage_mcp.py --verify staging     # live read-only acceptance run
+  uv run scripts/db/pg_triage_mcp.py --selftest         # deps + config + policy, no DB access
+  uv run scripts/db/pg_triage_mcp.py --verify staging    # live read-only acceptance run
 """
 
 from __future__ import annotations
@@ -78,10 +78,10 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
-# Value-exact PII provenance (scripts/lib/pii_provenance.py) and the production policy gate
-# (scripts/lib/triage_policy.py). Provenance is a safety net that must not break triage if it is
-# missing; the policy gate is load-bearing, so an import failure there is fatal rather than
-# silently permissive.
+# Value-exact PII provenance (scripts/lib/pii_provenance.py). Every row this server hands back
+# came from PRODUCTION by definition, so each personal value in it is vaulted as a keyed hash
+# — that record is what later lets the tracker/notify adapters redact exactly those values
+# from a ticket or Slack post while leaving identical-looking local/staging data alone.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import gcloud_tunnel  # noqa: E402 — stdlib-only tunnel helper, shared with redis_triage
 import pg_prod  # noqa: E402  — declared shard role of a PGPROD_ var, shared with prod_repro_seed.py
@@ -106,16 +106,12 @@ POOL_MAX_SIZE = 4
 POOL_MAX_IDLE_S = 60
 POOL_TIMEOUT_S = 30.0  # psycopg_pool's default; a constant so the selftest can shrink it
 
-HEX = "0123456789abcdef"
-
 ENV_PROD = "prod"
 ENV_STAGING = "staging"
 ENVS = (ENV_STAGING, ENV_PROD)
 
-STAGING_DSN_VAR = "PGSTG_DSN"  # one base DSN; this server swaps the dbname per target
-STAGING_PREFIX = "PGSTG_"  # staging sidecar prefix: PGSTG_MAD_TUNNEL, PGSTG_ASS_A_TUNNEL
-ENV_PREFIX = "PGPROD_"  # a prod target "mad" is configured by PGPROD_MAD
-TUNNEL_SUFFIX = "_TUNNEL"  # PGPROD_MAD_TUNNEL / PGSTG_MAD_TUNNEL — a sidecar, never a target
+ENV_PREFIX = "PGPROD_"  # a prod target "main" is configured by PGPROD_MAIN
+TUNNEL_SUFFIX = "_TUNNEL"  # PGPROD_MAIN_TUNNEL / PGSTG_MAIN_TUNNEL — a sidecar, never a target
 
 # libpq connection options — enforce read-only + timeouts at the server level, as a backstop
 # on top of the read-only DB role the DSNs are required to use.
@@ -148,7 +144,7 @@ mcp = FastMCP("pg-triage")
 def _resolve_env(env: str | None) -> str:
     """Canonicalize the environment. There is NO default: an unnamed env is an error, never a
     guess, so prod is only ever reached by asking for it explicitly."""
-    if not env:
+    if not env or not env.strip():
         raise ValueError("provide `env`: 'staging' or 'prod' (no default — prod is never implied)")
     e = env.strip().lower()
     if e not in ENVS:
@@ -167,10 +163,8 @@ def _env_var(key: str) -> str:
     return ENV_PREFIX + re.sub(r"[^A-Z0-9]+", "_", key.strip().upper())
 
 
-def _prod_env_var(key: str) -> str:
-    if key == "mad":
-        return "PGPROD_MAD"
-    return f"PGPROD_ASS_{key[4:].upper()}"  # ass_a -> PGPROD_ASS_A
+def _target_key(target: str | None = None) -> str:
+    """Canonicalize a request to a lowercase target name.
 
     A target is a name you configured via `PGPROD_<NAME>` in the .env, used verbatim
     (lowercased). The one shorthand: a single hex `0-f` means the declared shard `shard_<hex>`
@@ -407,23 +401,15 @@ def _configured(env: str, key: str) -> bool:
 
 
 def _dsn(env: str, key: str) -> str:
-    if env == ENV_PROD:
-        var = _prod_env_var(key)
-        dsn = os.environ.get(var)
-        if not dsn:
-            raise ValueError(
-                f"prod target {key!r} has no DSN — set {var} in scripts/db/.env (read-only account)"
-            )
-        return dsn
-    base = os.environ.get(STAGING_DSN_VAR)
-    if not base:
+    if env == ENV_STAGING:
+        return pg_staging.dsn(key)
+    var = _env_var(key)
+    dsn = os.environ.get(var)
+    if not dsn:
         raise ValueError(
-            f"staging has no DSN — set {STAGING_DSN_VAR} in scripts/db/.env (read-only account). "
-            "One base DSN covers every staging database; this server swaps the dbname per target."
+            f"prod target {key!r} has no DSN — set {var} in scripts/db/.env (read-only account)"
         )
-    # Staging is one instance, one database per target: keep the base DSN's host/user/params and
-    # replace only the dbname. make_conninfo accepts both URL and keyword DSN forms.
-    return make_conninfo(base, dbname=_staging_dbname(key))
+    return dsn
 
 
 def _pool_key(env: str, key: str) -> str:
@@ -529,8 +515,8 @@ def _connect_reason(exc: BaseException, conninfo: str) -> str:
 def _tunnel_var(env: str, key: str) -> str:
     """Env var backing a tunnel sidecar for one target.
 
-    Prod: target mad -> PGPROD_MAD_TUNNEL, target ass_a -> PGPROD_ASS_A_TUNNEL
-    Staging: the same keys under PGSTG_ -> PGSTG_MAD_TUNNEL, PGSTG_ASS_A_TUNNEL
+    Prod: PGPROD_MAIN -> PGPROD_MAIN_TUNNEL
+    Staging: PGSTG_MAIN -> PGSTG_MAIN_TUNNEL
     """
     if env == ENV_STAGING:
         return pg_staging.TARGET_PREFIX + pg_staging._suffix(key) + TUNNEL_SUFFIX
@@ -751,8 +737,8 @@ def _query(
 
 @mcp.tool()
 def list_targets() -> dict:
-    """List every target in BOTH environments and whether it's configured / connected, plus
-    whether production is enabled on this machine.
+    """List the configured targets in BOTH environments, whether each is connected, and whether
+    production is enabled on this machine.
 
     Touches no database — it only reads which env vars are present (booleans only, never a DSN)
     and the local pool/tunnel state. Use this to sanity-check setup before querying, and to see
@@ -770,7 +756,7 @@ def list_targets() -> dict:
             | {pk.split(":", 1)[1] for pk in pool_keys if pk.startswith(f"{env}:")}
         )
         entries = []
-        for key in _target_keys():
+        for key in names:
             pk = _pool_key(env, key)
             entry: dict = {
                 "target": key,
@@ -804,7 +790,7 @@ def list_targets() -> dict:
             "unrecognized": _unrecognized(),
             "prod_allowed": prod_allowed,
             "policy": f"triage.prod = {str(prod_allowed).lower()} ({policy_source})",
-            "staging_dsn_var": STAGING_DSN_VAR,
+            "staging": pg_staging.describe(),
             "pii_vaulted": {ENV_PROD: _vaults(ENV_PROD), ENV_STAGING: False},
             "open_pools": list(pool_keys),
         }
@@ -849,7 +835,6 @@ def list_schemas(env: str | None = None, target: str | None = None, routing_key:
 def list_objects(
     env: str | None = None,
     target: str | None = None,
-    agency_id: str | None = None,
     schema: str = "public",
     object_type: str | None = None,
     routing_key: str | None = None,
@@ -868,7 +853,7 @@ def list_objects(
         sql += " AND table_type = %s"
         params = (schema, mapping.get(object_type.lower(), object_type.upper()))
     sql += " ORDER BY 1, 2"
-    _, rows = _query(e, key, sql, params)
+    cols, rows = _query(e, key, sql, params)
     return _result(e, key, {"schema": schema, "objects": rows})
 
 
@@ -877,7 +862,6 @@ def get_object_details(
     name: str,
     env: str | None = None,
     target: str | None = None,
-    agency_id: str | None = None,
     schema: str = "public",
     routing_key: str | None = None,
 ) -> dict:
@@ -910,7 +894,6 @@ def explain_query(
     sql: str,
     env: str | None = None,
     target: str | None = None,
-    agency_id: str | None = None,
     analyze: bool = False,
     routing_key: str | None = None,
 ) -> dict:
@@ -921,11 +904,7 @@ def explain_query(
     e = _resolve_env(env)
     key = _key_from(target, routing_key)
     body = _assert_read_only(sql)
-    prefix = (
-        "EXPLAIN (ANALYZE, BUFFERS, VERBOSE, FORMAT TEXT) "
-        if analyze
-        else "EXPLAIN (VERBOSE, FORMAT TEXT) "
-    )
+    prefix = "EXPLAIN (ANALYZE, BUFFERS, VERBOSE, FORMAT TEXT) " if analyze else "EXPLAIN (VERBOSE, FORMAT TEXT) "
     cols, rows = _query(e, key, prefix + body)
     plan_col = cols[0] if cols else "QUERY PLAN"
     return _result(e, key, {"analyzed": analyze, "plan": [r[plan_col] for r in rows]})
@@ -936,7 +915,6 @@ def execute_sql(
     sql: str,
     env: str | None = None,
     target: str | None = None,
-    agency_id: str | None = None,
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
     routing_key: str | None = None,
@@ -951,7 +929,7 @@ def execute_sql(
     `has_more` in the result tells you whether to fetch the next page.
 
     `pii_vaulted` in the result says whether these values are fingerprinted for egress
-    redaction: true for prod, false for staging (staging is not the prod boundary).
+    redaction: true for prod, false for staging (staging is not the production boundary).
     """
     e = _resolve_env(env)
     key = _key_from(target, routing_key)
@@ -1109,20 +1087,23 @@ def _selftest() -> int:
     dead = triage_policy.dead_key_present()
     if dead:
         print(f"  ! {dead} still sets the REMOVED key `prod_triage.enabled` — ignored; use triage.prod")
-    print(
-        f"staging: {STAGING_DSN_VAR} {'set' if os.environ.get(STAGING_DSN_VAR) else 'unset'}"
-        f"  -> {pg_staging.describe()}"
-    )
-    print("prod:")
-    for key in _target_keys():
-        var = _prod_env_var(key)
-        tun_var = _tunnel_var(ENV_PROD, key)
-        tun_label = f"  tunnel={tun_var}" if os.environ.get(tun_var) else ""
-        print(f"  {var:<16} {'set' if os.environ.get(var) else 'unset'}{tun_label}")
+    for env in ENVS:
+        configured = _configured_targets(env)
+        print(f"{env}:")
+        if env == ENV_STAGING:
+            print(f"  {pg_staging.describe()}")
+        if configured:
+            for key in configured:
+                where = (
+                    f"database={pg_staging.dbname(key)}" if env == ENV_STAGING else _env_var(key)
+                )
+                tun_var = _tunnel_var(env, key)
+                tun_label = f"  tunnel={tun_var}" if os.environ.get(tun_var) else ""
+                print(f"  {key:<16} set   ({where}){tun_label}")
+        elif env == ENV_PROD:
+            print(f"  no {ENV_PREFIX}<NAME> targets set")
 
-    # --- tunnel sidecar checks (A6, A7, A3, A9) ----------------------------------------
-    # A5 (a `_TUNNEL` var must not become a phantom target) does not apply here: the topology is
-    # fixed (`_target_keys`), so target names are never read out of the environment at all.
+    # --- tunnel sidecar checks (A5, A6, A7, A9) ----------------------------------------
     failures = 0
 
     def check(label: str, cond: bool, detail: str = "") -> None:
@@ -1471,6 +1452,25 @@ def _selftest() -> int:
 
     print("tunnel checks:")
 
+    # A5: _TUNNEL var never becomes a target name
+    saved_tunnel = os.environ.pop(ENV_PREFIX + "MAIN_TUNNEL", None)
+    os.environ[ENV_PREFIX + "MAIN_TUNNEL"] = "tunnel=gcloud;host=h;local=15500;vm=v"
+    prod_targets = _configured_targets(ENV_PROD)
+    check("A5 prod: PGPROD_MAIN_TUNNEL is not target main_tunnel", "main_tunnel" not in prod_targets,
+          str(prod_targets))
+    os.environ.pop(ENV_PREFIX + "MAIN_TUNNEL", None)
+    if saved_tunnel is not None:
+        os.environ[ENV_PREFIX + "MAIN_TUNNEL"] = saved_tunnel
+
+    saved_stg = os.environ.pop(pg_staging.TARGET_PREFIX + "MAIN_TUNNEL", None)
+    os.environ[pg_staging.TARGET_PREFIX + "MAIN_TUNNEL"] = "tunnel=gcloud;host=h;local=15501;vm=v"
+    stg_targets = _configured_targets(ENV_STAGING)
+    check("A5 staging: PGSTG_MAIN_TUNNEL is not target main_tunnel", "main_tunnel" not in stg_targets,
+          str(stg_targets))
+    os.environ.pop(pg_staging.TARGET_PREFIX + "MAIN_TUNNEL", None)
+    if saved_stg is not None:
+        os.environ[pg_staging.TARGET_PREFIX + "MAIN_TUNNEL"] = saved_stg
+
     # A6: PGSTG_DSN_TUNNEL refused
     saved_dsn_tun = os.environ.pop("PGSTG_DSN_TUNNEL", None)
     os.environ["PGSTG_DSN_TUNNEL"] = "tunnel=gcloud;host=h;local=15502;vm=v"
@@ -1646,7 +1646,7 @@ def _selftest() -> int:
     return 1 if failures else 0
 
 
-def _verify(env: str, target: str = "mad") -> int:
+def _verify(env: str, target: str) -> int:
     """Live, read-only acceptance run against one environment: cheap reads, the PII-provenance
     behaviour for that env, the production gate, and teardown. It drives the SERVER's own tool
     functions, so it exercises the same code paths the MCP tools do.
@@ -1671,9 +1671,9 @@ def _verify(env: str, target: str = "mad") -> int:
     if e == ENV_PROD and not prod_allowed:
         print("  FAIL production is not enabled on this machine — set triage.prod: true first")
         return 1
-    if not _configured(e, _target_key(target)):
-        var = STAGING_DSN_VAR if e == ENV_STAGING else _prod_env_var(_target_key(target))
-        print(f"  FAIL {e} target {target!r} is unconfigured — set {var} in scripts/db/.env")
+    key = _target_key(target)
+    if not _configured(e, key):
+        print(f"  FAIL {e} target {key!r} is unconfigured — see --selftest for what is set")
         return 1
     spec = _tunnel_spec(e, _target_key(target))
     uses_gost = spec is not None and spec.kind == "gost"
@@ -1690,7 +1690,7 @@ def _verify(env: str, target: str = "mad") -> int:
     os.environ["PII_VAULT_DIR"] = str(vault_tmp)
     try:
         # 1) metadata read — proves the DSN, the role, and the connection options work
-        schemas = list_schemas(env=e, target=target)
+        schemas = list_schemas(env=e, target=key)
         check(
             "list_schemas returns schemas",
             bool(schemas["schemas"]),
@@ -1703,20 +1703,20 @@ def _verify(env: str, target: str = "mad") -> int:
         )
 
         # 2) a real query through the pagination wrapper
-        one = execute_sql(sql="SELECT 1 AS one", env=e, target=target)
+        one = execute_sql(sql="SELECT 1 AS one", env=e, target=key)
         check("execute_sql runs a read query", one["row_count"] == 1 and not one["has_more"])
 
         # 3) plan-only EXPLAIN (never executes)
-        plan = explain_query(sql="SELECT 1", env=e, target=target)
+        plan = explain_query(sql="SELECT 1", env=e, target=key)
         check("explain_query returns a plan", bool(plan["plan"]) and plan["analyzed"] is False)
 
         # 4) client-side read-only guard
         for bad, why in (
-            ("UPDATE player SET turnover = 0", "write statement"),
+            ("UPDATE some_table SET col = 0", "write statement"),
             ("SELECT 1; SELECT 2", "two statements"),
         ):
             try:
-                execute_sql(sql=bad, env=e, target=target)
+                execute_sql(sql=bad, env=e, target=key)
                 check(f"read-only guard rejects a {why}", False)
             except ValueError:
                 check(f"read-only guard rejects a {why}", True)
@@ -1724,7 +1724,7 @@ def _verify(env: str, target: str = "mad") -> int:
         # 5) DB-LEVEL read-only proof — bypass the client guard on purpose and let the server
         # reject it, which is what protects against a careless future edit inside a tool.
         try:
-            _query(e, _target_key(target), "CREATE TEMP TABLE _pg_triage_verify (i int)")
+            _query(e, key, "CREATE TEMP TABLE _pg_triage_verify (i int)")
             check("DB rejects a write (read-only transaction)", False, "the write SUCCEEDED")
         except Exception as exc:  # psycopg.errors.ReadOnlySqlTransaction, normally
             check(
@@ -1735,7 +1735,7 @@ def _verify(env: str, target: str = "mad") -> int:
 
         # 6) PII provenance, per env — a synthetic literal, never real data
         before = len(pii_provenance._load_vault()) if pii_provenance else 0
-        pii = execute_sql(sql="SELECT 'somchai@gmail.com'::text AS email", env=e, target=target)
+        pii = execute_sql(sql="SELECT 'someone@example.com'::text AS email", env=e, target=key)
         after = len(pii_provenance._load_vault()) if pii_provenance else 0
         if e == ENV_STAGING:
             check(
@@ -1752,8 +1752,9 @@ def _verify(env: str, target: str = "mad") -> int:
 
         # 7) the production gate, exercised from the staging run when prod is off
         if not prod_allowed:
+            prod_target = (_configured_targets(ENV_PROD) or ["main"])[0]
             try:
-                execute_sql(sql="SELECT 1", env=ENV_PROD, target="mad")
+                execute_sql(sql="SELECT 1", env=ENV_PROD, target=prod_target)
                 check("prod is refused while triage.prod is off", False, "the call SUCCEEDED")
             except PermissionError as exc:
                 check("prod is refused while triage.prod is off", "triage.prod" in str(exc))
@@ -1800,12 +1801,20 @@ if __name__ == "__main__":
         env_arg = rest[0] if rest and not rest[0].startswith("-") else ""
         if not env_arg:
             raise SystemExit(
-                f"usage: --verify <{' | '.join(ENVS)}> [--target mad|<hex>]  "
+                f"usage: --verify <{' | '.join(ENVS)}> --target <name>  "
                 "(the env is required — prod is never implied)"
             )
-        target_arg = "mad"
+        target_arg = ""
         if "--target" in sys.argv:
             idx = sys.argv.index("--target") + 1
-            target_arg = sys.argv[idx] if idx < len(sys.argv) else "mad"
+            target_arg = sys.argv[idx] if idx < len(sys.argv) else ""
+        if not target_arg:
+            names = _configured_targets(_resolve_env(env_arg))
+            target_arg = names[0] if names else ""
+        if not target_arg:
+            raise SystemExit(
+                f"usage: --verify {env_arg} --target <name>  (no configured target to default to; "
+                "see --selftest)"
+            )
         raise SystemExit(_verify(env_arg, target_arg))
     mcp.run()  # stdio transport
