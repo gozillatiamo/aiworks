@@ -91,10 +91,6 @@
       "Read(**/.env.local)",
       "Read(**/.env.amb)",
       "Read(**/.envrc)",
-      "Write(**/.env)",
-      "Write(**/.env.local)",
-      "Write(**/.env.amb)",
-      "Write(**/.envrc)",
       "Edit(**/.env)",
       "Edit(**/.env.local)",
       "Edit(**/.env.amb)",
@@ -105,16 +101,13 @@
       "Read(**/id_ed25519)",
       "Read(**/.aws/credentials)",
       "Read(**/secrets/**)",
-      "Write(**/socks.auth)",
       "Edit(**/socks.auth)",
       "Read(~/.ssh/**)",
       "Read(~/.aws/**)",
       "Read(~/.claude/**)",
       "Read(//etc/**)",
       "Edit(~/.ssh/**)",
-      "Write(~/.ssh/**)",
-      "Edit(~/.aws/**)",
-      "Write(~/.aws/**)"
+      "Edit(~/.aws/**)"
     ]
   },
   "hooks": {

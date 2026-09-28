@@ -155,23 +155,15 @@ if it isn't there). They are prose, not config — Claude reads them as standing
 > Postgres WITHOUT going through `prod_repro_seed.py` is an unmasked prod-data flow and is NOT
 > authorized.
 
-> Production Redis access is ONLY through the redis-triage MCP, tool prefix
-> `mcp__redis_triage__*` — typed READ tools only, with no command passthrough. That server
-> owns its own `gcloud compute ssh` port-forward (127.0.0.1:6377 for prod, :6378 for staging)
-> and forwards the Redis port ONLY; it is never a remote shell, and the agent holds no `gcloud`
-> grant. Treat every `target="prod"` call as a sensitive read-only production read; if any call
-> under this prefix ever mutates Redis, treat it as a production write, not a read. Local Redis
-> (`mcp__redis`, localhost:6379) is an ordinary LOCAL dev resource and stays writable. Prod
-> Redis VALUES are never persisted locally: the only sanctioned local repro path is
-> `capture_shape` → `scripts/redis/replay_shape.py`, which writes SYNTHETIC values from a schema.
-
-Both servers live in **local scope**, not the shared `.mcp.json`, so prod credentials never enter
-the shared repo:
+They live in **Claude local scope; Cursor/Codex project scope (git-ignored overlays)**, not the
+shared `.mcp.json`: Claude Code spawns every enabled server in every session, and prod triage is
+occasional work, so the machines that do it are the ones that carry it. Opt in with one line in
+your git-ignored `workspace.config.local.yaml`:
 
 ```sh
 cp scripts/db/.env.example    scripts/db/.env      # read-only DSNs, per target and per env
 cp scripts/redis/.env.example scripts/redis/.env   # Redis targets (+ tunnel, if you need one)
-scripts/triage-mcp.sh sync                         # register the servers (local scope)
+scripts/triage-mcp.sh sync                         # register the servers (Claude local scope; Cursor/Codex project scope)
 scripts/triage-mcp.sh status                       # policy + what is registered
 ```
 
