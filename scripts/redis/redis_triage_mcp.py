@@ -3,28 +3,37 @@
 # dependencies = [
 #   "mcp>=1.2,<2",
 #   "redis>=5.0",
+#   "python-dotenv>=1.0",
 # ]
 # ///
 # # The <2 bound is load-bearing: mcp 2.0 removed `mcp.server.fastmcp`, so an unbounded `mcp>=1.2`
 # # resolves to a release this file cannot import. It only looks fine on a machine whose uv cache
 # # still holds a 1.x environment — a fresh clone gets ModuleNotFoundError on the import below.
-"""redis-triage — on-demand, READ-ONLY MCP over the OFB deployed Redis (STAGING + PRODUCTION).
+"""redis-triage — on-demand, READ-ONLY MCP over your PRODUCTION (and staging) Redis.
 
-One MCP process, two targets. Which Redis a tool touches is chosen *per call* by a `target`
-argument (never baked into the process, never defaulted):
+One MCP process, as many targets as you configure. Which Redis a tool touches is chosen *per
+call* by a `target` argument — never baked into the process, and never defaulted, so a
+production target is only ever reached by naming it.
 
-  - staging — ofb-staging-vm     -> 10.148.0.84:6379, forwarded to 127.0.0.1:6378
-  - prod    — agent-prod-redis-vm -> 10.148.0.60:6379, forwarded to 127.0.0.1:6377
+Targets are declared in `scripts/redis/.env`, one variable per target (see `.env.example`):
 
-Neither host is reachable from a laptop, so this server OWNS the gcloud SSH port-forward: it
-spawns `gcloud compute ssh <vm> --zone=<zone> -- -N -L <local>:<remote>:6379` lazily on the
-first call for a target and kills it on teardown. That placement is deliberate — the agent
-never needs a `gcloud` Bash grant, so it can never turn `-- -N -L` into `-- <command>` and
-get a shell on the production VM.
+  REDISPROD_<NAME>=host=<addr>;port=6379;local=<port>;prod=<bool>;tunnel=gcloud;vm=<vm>;zone=<zone>
+
+addressed as `target="<name>"`. `prod=true` turns on credential masking + PII provenance for
+that target; `prod=false` (a staging box) returns values as-is.
+
+A managed Redis is usually not reachable from a laptop, so with `tunnel=gcloud` this server
+OWNS the SSH port-forward: it spawns `gcloud compute ssh <vm> --zone=<zone> -- -N -L
+<local>:<host>:<port>` lazily on the first call for that target and kills it on teardown. That
+placement is deliberate — the agent never needs a `gcloud` Bash grant, so it can never turn
+`-- -N -L` into `-- <command>` and get a shell on the production VM. Use `tunnel=none` when the
+host is already reachable (a bastion you run yourself, a VPN, a local port-forward).
 
 Safety, and why it is shaped this way. Redis has no read-only role and no read-only
-transaction: this fleet has neither an ACL user nor a read-only replica, so — unlike
-pg_triage_mcp.py, whose guarantee is a read-only DB role — EVERY layer here is client-side.
+transaction, and a managed Redis commonly exposes neither an ACL user you can scope to
+`+@read` nor a read-only replica — so unlike pg_triage_mcp.py, whose guarantee is a read-only DB
+role, EVERY layer here is client-side. (If your Redis DOES offer an ACL user or a replica, point
+the target at it: that is a real server-side guarantee and strictly better than these.)
 That means the layers are the guarantee, not a convenience:
 
   1. Typed read tools only. There is no `execute_command` passthrough, so an arbitrary
@@ -47,9 +56,6 @@ That means the layers are the guarantee, not a convenience:
   7. The tunnel closes itself. A watchdog kills any tunnel idle for IDLE_TIMEOUT_S; the
      `disconnect` tool closes on demand; atexit/SIGTERM close on exit. "Must disconnect when
      done" is therefore mechanical rather than remembered.
-  8. PRODUCTION is gated by policy, checked in-process before a prod tunnel is even spawned
-     (`scripts/lib/triage_policy.py` → `triage.prod`, local-first). Staging needs no opt-in: it
-     is not the prod boundary. See docs/adr/0005.
 """
 
 from __future__ import annotations
@@ -67,6 +73,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import redis
+from dotenv import load_dotenv
 from mcp.server.fastmcp import FastMCP
 
 # Value-exact PII provenance. Every value a PROD target hands back came from production by
@@ -85,27 +92,18 @@ except Exception:  # provenance is a safety net; a missing module must not break
     pii_provenance = None  # type: ignore[assignment]
 
 # --- targets ------------------------------------------------------------------------------
-# Non-secret by construction: the access gate is gcloud IAM on the VM, not knowledge of a
-# hostname. Kept in code (not .env) so a teammate cannot silently drift from the real fleet.
+# Declared in scripts/redis/.env, parsed by THIS process — so host names, VM names and the
+# tunnel shape never pass through the agent, the MCP config, or the transcript. A machine with
+# no .env has no targets, which is the per-machine opt-in.
 
 
 @dataclass(frozen=True)
 class Target:
     key: str
-    vm: str
-    zone: str
     remote_host: str
     remote_port: int
     local_port: int
     is_prod: bool
-<<<<<<< HEAD
-
-
-TARGETS: dict[str, Target] = {
-    "staging": Target("staging", "ofb-staging-vm", "asia-southeast1-a", "10.148.0.84", 6379, 6378, False),
-    "prod": Target("prod", "agent-prod-redis-vm", "asia-southeast1-a", "10.148.0.60", 6379, 6377, True),
-}
-=======
     tunnel: str  # "gcloud" | "none"
     vm: str
     zone: str
@@ -171,7 +169,6 @@ def _load_targets() -> dict[str, Target]:
 
 
 TARGETS: dict[str, Target] = _load_targets()
->>>>>>> d396cc9706bb8b12822ffa1d6c8303d4a5ef0462
 
 IDLE_TIMEOUT_S = 120  # no tool call for this long -> the tunnel is killed
 WATCHDOG_TICK_S = 10
@@ -187,11 +184,12 @@ mcp = FastMCP("redis-triage")
 def _resolve(target: str | None) -> Target:
     """Resolve a target name. There is NO default: an unnamed target is an error, never a
     guess, so prod is only ever reached by asking for it explicitly."""
+    names = " | ".join(sorted(TARGETS)) or "(none configured — see scripts/redis/.env.example)"
     if not target:
-        raise ValueError("provide `target`: 'staging' or 'prod' (no default — prod is never implied)")
+        raise ValueError(f"provide `target` ({names}) — there is no default, so a production target is never implied")
     t = target.strip().lower()
     if t not in TARGETS:
-        raise ValueError(f"unknown target {target!r}; use {' | '.join(TARGETS)}")
+        raise ValueError(f"unknown target {target!r}; configured: {names}")
     return TARGETS[t]
 
 
@@ -304,23 +302,8 @@ class _ReadOnly:
 # scripts/lib/gcloud_tunnel.py, shared with pg_triage. This file keeps only what is Redis:
 # the PING readiness probe, the per-db clients, and the idle watchdog.
 
-<<<<<<< HEAD
-
-@dataclass
-class Tunnel:
-    target: Target
-    proc: subprocess.Popen
-    log_path: Path
-    opened_at: float
-    last_used: float
-    clients: dict[int, _ReadOnly] = field(default_factory=dict)
-
-
-_tunnels: dict[str, Tunnel] = {}
-=======
 _tunnels: dict[str, gcloud_tunnel.Tunnel] = {}      # target key -> forward
 _clients: dict[str, dict[int, _ReadOnly]] = {}       # target key -> db -> client
->>>>>>> d396cc9706bb8b12822ffa1d6c8303d4a5ef0462
 _lock = threading.RLock()
 _watchdog: threading.Thread | None = None
 
@@ -334,72 +317,10 @@ def _client_name() -> str:
     return f"claude-redis-triage-{who}"
 
 
-<<<<<<< HEAD
-def _spawn_tunnel(t: Target) -> Tunnel:
-    """Start the gcloud SSH port-forward for a target and wait until Redis answers PING.
-
-    argv is a list built from the frozen TARGETS entry — never a shell string — so no part of
-    a tool argument can reach the command line. `ExitOnForwardFailure` makes a refused
-    forward an immediate, reportable exit instead of a process that sits there doing nothing.
-    """
-    if _port_in_use(t.local_port):
-        raise RuntimeError(
-            f"127.0.0.1:{t.local_port} is already in use — refusing to adopt a tunnel this "
-            f"process did not open (it may point somewhere else entirely). Inspect it with "
-            f"`scripts/redis/tunnel.sh status` and clear it with `scripts/redis/tunnel.sh kill`."
-        )
-    log = Path(tempfile.mkstemp(prefix=f"redis-tunnel-{t.key}-", suffix=".log")[1])
-    argv = [
-        "gcloud",
-        "compute",
-        "ssh",
-        t.vm,
-        f"--zone={t.zone}",
-        "--quiet",
-        "--",
-        "-N",
-        "-T",
-        "-o",
-        "ExitOnForwardFailure=yes",
-        "-o",
-        "ServerAliveInterval=30",
-        "-L",
-        f"{t.local_port}:{t.remote_host}:{t.remote_port}",
-    ]
-    with log.open("wb") as fh:
-        proc = subprocess.Popen(argv, stdout=fh, stderr=fh, stdin=subprocess.DEVNULL)
-    tun = Tunnel(target=t, proc=proc, log_path=log, opened_at=time.time(), last_used=time.time())
-    deadline = time.time() + TUNNEL_READY_TIMEOUT_S
-    while time.time() < deadline:
-        if proc.poll() is not None:
-            tail = log.read_text(errors="replace").strip().splitlines()[-6:]
-            raise RuntimeError(
-                f"gcloud tunnel to {t.vm} exited (code {proc.returncode}). Last output:\n"
-                + "\n".join(tail)
-                + "\nCheck `gcloud auth list` and IAM/OS-Login access to the VM."
-            )
-        try:
-            probe = redis.Redis(
-                host="127.0.0.1",
-                port=t.local_port,
-                socket_timeout=2,
-                socket_connect_timeout=2,
-            )
-            probe.ping()
-            probe.close()
-            return tun
-        except Exception:
-            time.sleep(0.5)
-    _kill_tunnel(tun)
-    raise RuntimeError(
-        f"tunnel to {t.vm} did not become ready within {TUNNEL_READY_TIMEOUT_S}s "
-        f"(port {t.local_port}); see {tun.log_path}"
-=======
 def _spec(t: Target) -> gcloud_tunnel.TunnelSpec:
     return gcloud_tunnel.TunnelSpec(
         label=f"{TARGET_PREFIX}{t.key.upper()}", kind=t.tunnel, host=t.remote_host, port=t.remote_port,
         local_port=t.local_port, vm=t.vm, zone=t.zone, project=t.project, iap=t.iap,
->>>>>>> d396cc9706bb8b12822ffa1d6c8303d4a5ef0462
     )
 
 
@@ -422,24 +343,10 @@ def _drop(key: str) -> gcloud_tunnel.Tunnel | None:
             c.close()
         except Exception:
             pass
-<<<<<<< HEAD
-    tun.clients.clear()
-    if tun.proc.poll() is None:
-        tun.proc.terminate()
-        try:
-            tun.proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            tun.proc.kill()
-    try:
-        tun.log_path.unlink(missing_ok=True)
-    except Exception:
-        pass
-=======
     tun = _tunnels.pop(key, None)
     if tun is not None:
         gcloud_tunnel.close_tunnel(tun)
     return tun
->>>>>>> d396cc9706bb8b12822ffa1d6c8303d4a5ef0462
 
 
 def _reap_idle() -> None:
@@ -447,14 +354,6 @@ def _reap_idle() -> None:
     model, the skill, or a clean session exit."""
     while True:
         time.sleep(WATCHDOG_TICK_S)
-<<<<<<< HEAD
-        now = time.time()
-        with _lock:
-            for key, tun in list(_tunnels.items()):
-                if now - tun.last_used > IDLE_TIMEOUT_S or tun.proc.poll() is not None:
-                    _kill_tunnel(tun)
-                    _tunnels.pop(key, None)
-=======
         _reap_once(time.time())
 
 
@@ -463,20 +362,14 @@ def _reap_once(now: float) -> None:
         for key, tun in list(_tunnels.items()):
             if now - tun.last_used > IDLE_TIMEOUT_S or not gcloud_tunnel.is_alive(tun):
                 _drop(key)
->>>>>>> d396cc9706bb8b12822ffa1d6c8303d4a5ef0462
 
 
 def _connect(t: Target, db: int) -> _ReadOnly:
     global _watchdog
-<<<<<<< HEAD
-    # Layer 8. Credentials being reachable (gcloud IAM) is not permission: production requires
-    # the per-machine opt-in, checked before a tunnel is spawned rather than after.
-=======
     # Being able to reach the box (cloud IAM, a VPN, your own forward) is not permission:
     # a target declared `prod=true` requires the per-machine opt-in, checked before a tunnel
     # is spawned or an existing forward is even inspected. A `prod=false` target (staging/test)
     # is ungated. See docs/adr/0005.
->>>>>>> d396cc9706bb8b12822ffa1d6c8303d4a5ef0462
     if t.is_prod:
         triage_policy.assert_prod_allowed("PRODUCTION Redis triage")
     with _lock:
@@ -484,14 +377,8 @@ def _connect(t: Target, db: int) -> _ReadOnly:
             _watchdog = threading.Thread(target=_reap_idle, name="redis-tunnel-watchdog", daemon=True)
             _watchdog.start()
         tun = _tunnels.get(t.key)
-<<<<<<< HEAD
-        if tun is not None and tun.proc.poll() is not None:  # tunnel died under us
-            _kill_tunnel(tun)
-            _tunnels.pop(t.key, None)
-=======
         if tun is not None and not gcloud_tunnel.is_alive(tun):  # died under us
             _drop(t.key)
->>>>>>> d396cc9706bb8b12822ffa1d6c8303d4a5ef0462
             tun = None
         if tun is None:
             tun = gcloud_tunnel.open_tunnel(_spec(t), ready=_ping_probe(t))  # spawn, or adopt a proven forward
@@ -567,7 +454,7 @@ def _mask_json(obj):
     the rest readable.
 
     Masking inside a payload is decided per FIELD, never from the outer key name: a
-    `session:<id>` blob carries the `player_code` and status a triage is actually reading, and
+    `session:<id>` blob carries the inner-system id and status a triage is actually reading, and
     blanket-masking the whole payload because its key says "session" would destroy the
     evidence to protect the one field that needs it."""
     if isinstance(obj, dict):
@@ -697,20 +584,23 @@ def list_targets() -> dict:
     Touches nothing remote — use it to sanity-check setup before querying and to see what
     `disconnect` would close."""
     out = []
+    if not TARGETS:
+        return {
+            "targets": [],
+            "hint": "no targets configured — copy scripts/redis/.env.example to scripts/redis/.env "
+                    "and declare a REDISPROD_<NAME> spec (see scripts/redis/README.md)",
+        }
     for key, t in TARGETS.items():
         tun = _tunnels.get(key)
         out.append(
             {
                 "target": key,
-                "vm": t.vm,
-                "zone": t.zone,
+                "vm": t.vm or None,
+                "zone": t.zone or None,
                 "forward": f"127.0.0.1:{t.local_port} -> {t.remote_host}:{t.remote_port}",
+                "tunnel": t.tunnel,
                 "is_prod": t.is_prod,
-<<<<<<< HEAD
-                "tunnel_open": tun is not None and tun.proc.poll() is None,
-=======
                 "tunnel_open": tun is not None and gcloud_tunnel.is_alive(tun),
->>>>>>> d396cc9706bb8b12822ffa1d6c8303d4a5ef0462
                 "idle_seconds": round(time.time() - tun.last_used, 1) if tun else None,
             }
         )
@@ -724,21 +614,6 @@ def tunnel_status() -> dict:
     adopted forward (a person's own, identified and proven) is never stopped by the MCP."""
     now = time.time()
     with _lock:
-<<<<<<< HEAD
-        return {
-            "open": [
-                {
-                    "target": k,
-                    "pid": tun.proc.pid,
-                    "up_seconds": round(time.time() - tun.opened_at, 1),
-                    "idle_seconds": round(time.time() - tun.last_used, 1),
-                    "reaped_in_seconds": round(IDLE_TIMEOUT_S - (time.time() - tun.last_used), 1),
-                }
-                for k, tun in _tunnels.items()
-            ],
-            "idle_timeout_seconds": IDLE_TIMEOUT_S,
-        }
-=======
         entries = []
         for k, tun in _tunnels.items():
             adopted = tun.adopted_pid is not None
@@ -760,7 +635,6 @@ def tunnel_status() -> dict:
                 "reaped_in_seconds": max(0.0, round(IDLE_TIMEOUT_S - idle_s, 1)),
             })
     return {"open": entries, "idle_timeout_seconds": IDLE_TIMEOUT_S}
->>>>>>> d396cc9706bb8b12822ffa1d6c8303d4a5ef0462
 
 
 @mcp.tool()
@@ -803,10 +677,11 @@ def _cluster(client: _ReadOnly, sub: str, *args):
 def cluster_topology(target: str | None = None) -> dict:
     """Map the cluster and state what this session can actually see.
 
-    Both OFB Redis targets run with cluster mode ENABLED, and this server forwards ONE node.
-    Read this before concluding a key is missing: on a multi-node cluster, `scan_keys` and
-    `dbsize` cover the forwarded node's slots only, and a key on another shard answers with a
-    redirection rather than data. `keyslot_of` tells you which shard a specific key belongs to.
+This server reaches ONE node per target. Read this before concluding a key is missing:
+    with cluster mode enabled and more than one master, `scan_keys` and `dbsize` cover the
+    reached node's slots only, and a key on another shard answers with a redirection rather than
+    data. `keyslot_of` tells you which shard a specific key belongs to. A single-master cluster
+    (or a non-cluster instance) covers the whole keyspace, which `coverage` states outright.
     """
     t = _resolve(target)
     client = _connect(t, 0)
@@ -912,8 +787,8 @@ def scan_keys(
     SCAN_MAX_ITERATIONS iterations and returns at most 200 keys plus the `cursor` to resume
     from (`cursor: 0` in the result means the keyspace is exhausted).
 
-    Patterns follow the OFB namespaces, e.g. `user_balance:*`, `game:*`, `bet_stream`,
-    `site:*:package`, `rate_limit:*`.
+    Pass a pattern from your own keyspace, e.g. `session:*`, `cache:user:*`, `<stream-name>`,
+    `rate_limit:*` — `scan_keys "*"` first if you do not know the namespaces yet.
     """
     t = _resolve(target)
     client = _connect(t, db)
@@ -1209,10 +1084,10 @@ def zset_range(
 
 
 # --- tools: streams -----------------------------------------------------------------------
-# OFB runs its event backbone on Streams: bet-aggregator XADDs `bet_stream` (MAXLEN ~10000),
-# campaign-sub and live-sub consume it plus `daily_checkin_stream` / `refund_raindrop` via
-# consumer groups. XREAD/XREADGROUP/XAUTOCLAIM are absent by design — they block and/or
-# advance group state, which is a write.
+# When a service publishes events with XADD and others consume them through consumer groups,
+# the group state (lag, pending entries, per-consumer idle time) is usually where a "the event
+# never arrived" bug actually lives. XREAD/XREADGROUP/XAUTOCLAIM are absent by design — they
+# block and/or advance group state, which is a write.
 
 
 @mcp.tool()
@@ -1273,7 +1148,7 @@ def stream_info(key: str, target: str | None = None, db: int = 0) -> dict:
 @mcp.tool()
 def stream_groups(key: str, target: str | None = None, db: int = 0) -> dict:
     """Consumer groups on a stream, with each group's pending count and lag — the first place
-    to look when a subscriber (campaign-sub, live-sub) has fallen behind or stalled."""
+    to look when a subscribing service has fallen behind or stalled."""
     t = _resolve(target)
     client = _connect(t, db)
     groups = client.xinfo_groups(key)
@@ -1420,18 +1295,27 @@ def _selftest() -> int:
 
     print("redis-triage selftest (no network access)")
     check("redis + mcp imported", redis is not None and mcp is not None)
-    check("pii provenance wired", pii_provenance is not None)
     check("triage policy wired", hasattr(triage_policy, "assert_prod_allowed"))
-    for key in ("enabled", "prod"):
-        value, source = triage_policy.resolve(key)
-        print(f"  ..   triage.{key} = {str(value).lower()} ({source})")
-    dead = triage_policy.dead_key_present()
-    if dead:
-        print(f"  ..   ! {dead} still sets the REMOVED key `prod_triage.enabled` — ignored")
-    check("prod is gated unless triage.prod is on", _prod_gated())
+    for _k in ("enabled", "prod"):
+        _v, _src = triage_policy.resolve(_k)
+        print(f"  ..   triage.{_k} = {str(_v).lower()} ({_src})")
+    _dead = triage_policy.dead_key_present()
+    if _dead:
+        print(f"  ..   ! {_dead} still sets the REMOVED key `prod_triage.enabled` — ignored")
+    check("a prod target is gated unless triage.prod is on", _prod_gated())
+    check("pii provenance wired", pii_provenance is not None)
     ports = [t.local_port for t in TARGETS.values()]
     check("target local ports unique", len(ports) == len(set(ports)))
-    check("no target forwards to 6379 (the local dev Redis)", 6379 not in ports)
+    check(
+        f"{len(TARGETS)} target(s) configured from {ENV_PATH.name}"
+        + ("" if TARGETS else " — copy .env.example to .env to declare some"),
+        True,
+    )
+    check(
+        "no target forwards to the default 6379 (which is usually the LOCAL dev Redis)",
+        6379 not in ports,
+    )
+    check("a bad spec is reported, not silently dropped", _bad_spec_reported())
     check("prod target is explicit-only (no default)", _no_default_target())
     offenders = _scan_own_source()
     check(f"no write-command call sites in source ({offenders or 'none'})", not offenders)
@@ -1440,10 +1324,10 @@ def _selftest() -> int:
         "read-only proxy blocks a write method",
         _proxy_blocks("set") and _proxy_blocks("delete") and _proxy_blocks("xadd"),
     )
-    prod = TARGETS["prod"]
-    staging = TARGETS["staging"]
-    # Assembled rather than written out: a literal JWT here is a false positive for every
-    # secret scanner, and one of them (the Sonar PreToolUse hook) then BLOCKS reading this file.
+    # Synthetic targets: the masking rules must be testable on a machine with no .env at all.
+    prod = Target("t_prod", "127.0.0.1", 6379, 6399, True, "none", "", "")
+    staging = Target("t_stg", "127.0.0.1", 6379, 6398, False, "none", "", "")
+    # Assembled rather than written out, so a secret scanner does not flag a test fixture.
     jwt = ".".join(["eyJ" + "hbGciOiJIUzI1NiJ9", "eyJzdWIiOiJ0ZXN0In0", "c2lnbmF0dXJlLXBsYWNlaG9sZGVy"])
     check("prod masks a JWT value", str(_emit(prod, "sso:abc", jwt)).startswith("<redis-secret:"))
     check(
@@ -1522,6 +1406,15 @@ def _selftest() -> int:
     return 1 if failures else 0
 
 
+def _bad_spec_reported() -> bool:
+    """A malformed target spec must raise a named error rather than resolve to something odd."""
+    try:
+        _parse_target("broken", "port=6379")
+        return False
+    except ValueError:
+        return True
+
+
 def _no_default_target() -> bool:
     try:
         _resolve(None)
@@ -1531,12 +1424,15 @@ def _no_default_target() -> bool:
 
 
 def _prod_gated() -> bool:
-    """With the opt-in off, a prod connection must be refused BEFORE a tunnel is spawned. With it
-    on, the gate is legitimately open and there is nothing to assert offline."""
+    """With the opt-in off, connecting to a `prod=true` target must be refused BEFORE a tunnel is
+    spawned. With it on — or with no prod target declared — there is nothing to assert offline."""
     if triage_policy.prod_allowed():
         return True
+    prod_targets = [t for t in TARGETS.values() if t.is_prod]
+    if not prod_targets:
+        return True
     try:
-        _connect(TARGETS["prod"], 0)
+        _connect(prod_targets[0], 0)
         return False
     except PermissionError:
         return True
@@ -1556,8 +1452,8 @@ def _proxy_blocks(method: str) -> bool:
 
 
 def _json_field_masked(t: Target) -> bool:
-    out = _emit(t, "session:abc", json.dumps({"player_code": "GC78900000021", "access_token": "abc123"}))
-    return "GC78900000021" in out and "abc123" not in out
+    out = _emit(t, "session:abc", json.dumps({"account_code": "AC78900000021", "access_token": "abc123"}))
+    return "AC78900000021" in out and "abc123" not in out
 
 
 def _verify(target_name: str, wait_for_idle: bool = False) -> int:
@@ -1575,11 +1471,14 @@ def _verify(target_name: str, wait_for_idle: bool = False) -> int:
     prod_allowed, policy_source = triage_policy.resolve("prod")
     print(f"  ..   triage.prod = {str(prod_allowed).lower()} ({policy_source})")
     if not prod_allowed and not t.is_prod:
-        try:
-            _connect(TARGETS["prod"], 0)
-            check("prod is refused while triage.prod is off", False, "the connect SUCCEEDED")
-        except PermissionError as exc:
-            check("prod is refused while triage.prod is off", "triage.prod" in str(exc))
+        _prod = [x for x in TARGETS.values() if x.is_prod]
+        if _prod:
+            try:
+                _connect(_prod[0], 0)
+                check("a prod target is refused while triage.prod is off", False, "the connect SUCCEEDED")
+            except PermissionError as exc:
+                check("a prod target is refused while triage.prod is off", "triage.prod" in str(exc))
+
     try:
         info = server_info("server", t.key)
         check("tunnel up + INFO server", "redis_version" in info["info"], info["info"].get("redis_version", ""))

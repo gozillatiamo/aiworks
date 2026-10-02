@@ -296,7 +296,7 @@
       {
         "hooks": [
           {
-            "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/hook_shim.sh\" SessionEnd preserve IiRDTEFVREVfUFJPSkVDVF9ESVIiLy5jbGF1ZGUvaG9va3MvcmVkaXMtdHJpYWdlLXR1bm5lbC1yZWFwLnNo",
+            "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/hook_shim.sh\" SessionEnd preserve IiRDTEFVREVfUFJPSkVDVF9ESVIiLy5jbGF1ZGUvaG9va3MvdHJpYWdlLXR1bm5lbC1yZWFwLnNo",
             "timeout": 3,
             "type": "command"
           }

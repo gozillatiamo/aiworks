@@ -1,31 +1,42 @@
-# scripts/redis — deployed Redis (staging + production), read-only
+# scripts/redis — production Redis, read-only
 
-`redis_triage_mcp.py` is an **on-demand, read-only MCP server** over the OFB **production** and
-**staging** Redis. One process serves both; which one a tool touches is chosen **per call** by a
-`target` argument, and there is **no default** — `prod` is only ever reached by naming it.
+`redis_triage_mcp.py` is an **on-demand, read-only MCP server** over your **production** (and
+staging) Redis. One process serves as many targets as you configure; which one a tool touches is
+chosen **per call** by a `target` argument, and there is **no default** — a production target is
+only ever reached by naming it.
 
-It is the cache/stream counterpart of `scripts/db/` (Postgres rows) and of the SigNoz
-`telemetry-triage` flow (logs/traces): ground-truth live state for root-causing an issue,
-read-only, with a clean teardown. The driving skill is `redis-triage`
+It is the cache/stream counterpart of `scripts/db/` (Postgres rows): ground-truth live state for
+root-causing an issue, read-only, with a clean teardown. The driving skill is `redis-triage`
 (`.claude/skills/redis-triage/`).
 
-Neither Redis is reachable from a laptop, so **the server owns its own SSH tunnel**.
+A managed Redis is usually not reachable from a laptop, so **the server owns its own SSH
+tunnel** — or skips it, with `tunnel=none`, when you already have a route.
 
-| Target    | VM                    | Forward                              | Masking | Opt-in |
-|-----------|-----------------------|--------------------------------------|---------|--------|
-| `staging` | `ofb-staging-vm`      | `127.0.0.1:6378` → `10.148.0.84:6379` | off — staging is not the prod boundary | none |
-| `prod`    | `agent-prod-redis-vm` | `127.0.0.1:6377` → `10.148.0.60:6379` | on — credentials masked at the source | `triage.prod: true` |
+## Targets
 
-Neither port is `6379`, so the local dev Redis (`mcp__redis`) is never shadowed.
+Declared in `scripts/redis/.env`, one variable per target (see `.env.example`), addressed as
+`target="<name>"`:
+
+```
+REDISPROD_<NAME>=host=<addr>;port=6379;local=<port>;prod=<bool>;tunnel=gcloud;vm=<vm>;zone=<zone>
+```
+
+| Key | Meaning |
+|---|---|
+| `host` · `port` | the Redis as seen from the tunnel host (or from you, with `tunnel=none`) |
+| `local` | the loopback port to forward to — **never 6379**, which is normally your LOCAL dev Redis; shadowing it would answer a production question with dev data |
+| `prod` | `true` (default) ⇒ credential masking + PII provenance · `false` ⇒ a staging box, values as-is |
+| `tunnel` | `gcloud` (default) ⇒ the server runs `gcloud compute ssh <vm> --zone=<zone> -- -N -L …` · `none` ⇒ already reachable |
+
+Nothing in that file is a credential — the access gate is your cloud IAM / network — but it is
+per-machine on purpose: a machine with no `.env` has no targets, which is the opt-in.
 
 ## Setup (one-time, per machine)
 
-There are no credentials to configure: the access gate is **gcloud IAM on the VM**, so the only
-prerequisite is being logged in.
-
 ```bash
-gcloud auth login                                       # user credential (compute ssh needs it)
-uv run scripts/redis/redis_triage_mcp.py --selftest       # deps + guards, no network
+cp scripts/redis/.env.example scripts/redis/.env    # declare your targets (git-ignored)
+gcloud auth login                                   # only for tunnel=gcloud targets
+uv run scripts/redis/redis_triage_mcp.py --selftest   # deps + guards + your target specs, no network
 ```
 
 `aiworks` registers the server for you (it does the same for `pg_triage`):
@@ -35,22 +46,26 @@ uv run scripts/redis/redis_triage_mcp.py --selftest       # deps + guards, no ne
 scripts/triage-mcp.sh status        # policy + what is registered
 ```
 
-Restart the session so it connects; the `mcp__redis_triage__*` tools then appear. `target="staging"`
-works from here on — staging needs no opt-in.
+Restart the session so it connects; the `mcp__redis_triage__*` tools then appear. A `prod=false`
+target works from here on — staging needs no opt-in.
 
-**`target="prod"` does**, and the server refuses it (before spawning a tunnel) until this machine
-opts in. One line in your personal, git-ignored `workspace.config.local.yaml`, read live — no
-re-register, no restart:
+**A `prod=true` target does**, and the server refuses it (before spawning a tunnel) until this
+machine opts in. One line in your personal, git-ignored `workspace.config.local.yaml`, read live —
+no re-register, no restart:
 
 ```yaml
 triage:
   prod: true
 ```
 
-The server is deliberately **not** in the shared `.mcp.json`: local scope keeps registration and
-production access a per-person matter, and the whole config surface stays in one place
-(`docs/adr/0005`). A machine that wants neither server at all sets `triage.enabled: false` and
-re-runs sync — nothing spawns, no tool names, no idle process.
+A machine that wants neither server at all sets `triage.enabled: false` and re-runs sync.
+
+It is deliberately **not** in the shared `.mcp.json`. Claude Code spawns every enabled stdio
+server at session start, so a shared entry would run this process (~13 MB, idle) and put its
+whole tool surface in front of every teammate in every session, for a tool a given person uses a
+handful of times a month. Nothing about that spawn is dangerous — the tunnel is lazy, so an idle server
+holds zero connections and never invokes `gcloud` — it is simply cost with no payer. The flag is
+read **local-first**, so opting in is per person and the shared default stays off.
 
 By hand, if you prefer (what the script runs):
 
@@ -69,7 +84,7 @@ Typed read tools only. There is no `execute_command`, and no write-shaped comman
 | Tool | Purpose |
 |---|---|
 | `list_targets` · `tunnel_status` · `disconnect` | session control: what is configured, what is open, teardown |
-| `cluster_topology` · `keyslot_of` | the shard map, what the forwarded node covers, which slot owns a key |
+| `cluster_topology` · `keyslot_of` | whether cluster mode is on, what the reached node covers, which slot owns a key |
 | `server_info` · `dbsize` | `INFO <section>` (section required), key count on the forwarded node |
 | `scan_keys` · `inspect_key` | bounded SCAN by pattern; a key's type/TTL/cardinality/encoding/memory |
 | `get_value` | string value, truncated, credential-masked on prod |
@@ -84,10 +99,12 @@ Every data tool takes `target` (`staging` | `prod`) and an optional `db` (defaul
 
 ## Safety model (all layers are client-side — deliberately)
 
-Redis offers no read-only role and no read-only transaction, and this fleet has **no ACL user
-and no read-only replica**. So unlike `pg_triage_mcp.py` — whose guarantee is a read-only DB role
-— nothing server-side stops a write here. Every layer below *is* the guarantee, not a
-convenience on top of one:
+Redis offers no read-only role and no read-only transaction, and a managed Redis commonly
+exposes neither an ACL user you can scope to `+@read` nor a read-only replica. So unlike
+`pg_triage_mcp.py` — whose guarantee is a read-only DB role — nothing server-side stops a write
+here. Every layer below *is* the guarantee, not a convenience on top of one. (If your Redis
+*does* offer an ACL user or a replica, point the target at it — that is a real server-side
+guarantee and strictly better than any of these.)
 
 1. **Typed read tools only.** No command passthrough, so an arbitrary command string never
    reaches Redis. The read-looking commands that actually write (`GETDEL`, `GETEX`, `SPOP`,
@@ -103,57 +120,53 @@ convenience on top of one:
    cardinality check refuses a bulk read above 1000 elements and names the cursor tool, results
    page at 200, and every connection carries a 15s socket timeout plus a
    `claude-redis-triage-<user>` client name so ops can see and kill it.
-5. **Secret masking at the source, prod only.** A value that is a credential by key name
-   (`token:*`, `agent_tokens:*`, `sso:*`, `*password*`) or by shape (JWT, long hex, opaque
-   base64) is returned as `<redis-secret:sha8>`. The digest is stable, so identity comparisons
-   still work; inside a JSON payload the decision is per FIELD, so `player_code` and money stay
-   readable. Staging returns raw values.
+5. **Secret masking at the source, on `prod=true` targets.** A value that is a credential by
+   key name (`*token*`, `*session*`, `*auth*`, `*secret*`, `*password*`, …) or by shape (JWT,
+   long hex, opaque base64) is returned as `<redis-secret:sha8>`. The digest is stable, so
+   "same token / different token / missing" is still answerable; inside a JSON payload the
+   decision is per FIELD, so the inner-system ids and amounts around it stay readable. A
+   `prod=false` target returns raw values.
 6. **Provenance.** Prod values are fingerprinted into the vault
    (`scripts/lib/pii_provenance.py`), so the tracker/notify adapters redact exactly those values
    at egress and leave identical-looking staging/local data alone
    (`docs/agents/pii-provenance.md`).
 7. **The tunnel closes itself.** Lazy: no tunnel exists until the first call for a target. A
    watchdog kills any tunnel idle for 120s; `disconnect` closes on demand; atexit/SIGTERM close
-<<<<<<< HEAD
-   on exit; a `SessionEnd` hook (`.claude/hooks/redis-triage-tunnel-reap.sh`) reaps an orphan left
-   by a hard-killed session. "Must disconnect when done" is mechanical, not remembered.
-8. **Production is gated by policy.** `triage.prod` (local-first, `scripts/lib/triage_policy.py`)
-   is checked in `_connect` before a prod tunnel is spawned: being able to `gcloud ssh` the VM is
-   not permission. Staging is ungated (`docs/adr/0005`). The flag is read live, so flipping it
-   needs no re-register and no session restart. Registration itself is a step **you** run
-   (`scripts/triage-mcp.sh sync`) — `aiworks sync` only reports it (`docs/adr/0009`).
-=======
    on exit; a `SessionEnd` hook (`.claude/hooks/triage-tunnel-reap.sh`, shared with pg-triage)
    reaps an MCP orphan left by a hard-killed session — a forward signed
    `-E …/triage-tunnel-<pid>-…` whose owner pid is dead. It reads no `.env` and never touches an
    unsigned forward (a person's own) or one whose MCP is still running. "Must disconnect when
    done" is mechanical, not remembered.
->>>>>>> d396cc9706bb8b12822ffa1d6c8303d4a5ef0462
 
 The agent is never granted `gcloud`. That is on purpose: `gcloud compute ssh <vm> -- <command>`
-is a shell on the production VM, so the tunnel lives inside this server where the argv is built
-from a frozen target table and no tool argument can reach the command line.
+is a shell on the production VM, so the tunnel lives inside this server, where the argv is built
+from the parsed target spec and no tool argument can reach the command line.
+
+## The production gate
+
+A target declared `prod=true` is refused — before a tunnel is spawned — unless this machine opts in
+with `triage.prod: true` in the git-ignored `workspace.config.local.yaml`. Being able to reach the
+box (cloud IAM, a VPN, your own forward) is not permission. A `prod=false` target (staging/test) is
+ungated, and registration is on by default (`triage.enabled`) — though you register the server
+yourself with `scripts/triage-mcp.sh sync`, not via `aiworks sync` (`docs/adr/0009`). The flag
+is read live by the server, so flipping it needs no re-register and no session restart. See
+`docs/adr/0005`.
 
 ## Verifying it
 
 ```bash
 uv run scripts/redis/redis_triage_mcp.py --selftest            # guards + masking, no network
-uv run scripts/redis/redis_triage_mcp.py --verify staging      # live read-only acceptance run
-uv run scripts/redis/redis_triage_mcp.py --verify staging --verify-idle   # + prove the watchdog reaps
-uv run scripts/redis/redis_triage_mcp.py --smoke prod          # 3 cheap prod reads, then teardown
-REDIS_TRIAGE_FORCE_MASK=1 uv run scripts/redis/redis_triage_mcp.py --verify staging   # exercise the prod masking path on staging
+uv run scripts/redis/redis_triage_mcp.py --verify <target>     # live read-only acceptance run
+uv run scripts/redis/redis_triage_mcp.py --verify <target> --verify-idle   # + prove the watchdog reaps
+uv run scripts/redis/redis_triage_mcp.py --smoke <target>      # 3 cheap reads, then teardown
+REDIS_TRIAGE_FORCE_MASK=1 uv run scripts/redis/redis_triage_mcp.py --verify <staging-target>   # exercise the prod masking path without prod
 ```
 
 `tunnel.sh` is the human's view of the tunnels — deliberately **not** granted to agents:
 
 ```bash
-<<<<<<< HEAD
-scripts/redis/tunnel.sh status          # what is open, or "nothing open"
-scripts/redis/tunnel.sh kill [staging|prod]
-=======
 scripts/redis/tunnel.sh status          # what is open, each listener labelled by owner
 scripts/redis/tunnel.sh kill [<target>…]  # clears MCP-owned / MCP orphan; a manual forward is kept
->>>>>>> d396cc9706bb8b12822ffa1d6c8303d4a5ef0462
 ```
 
 ### Port-in-use behaviour
@@ -190,9 +203,9 @@ agent token onto local disk would spread a credential to widen a repro. So the o
 
 ```bash
 uv run scripts/redis/replay_shape.py --selftest
-uv run scripts/redis/replay_shape.py --shape shape.json --label OFB-123 --dry-run
-uv run scripts/redis/replay_shape.py --shape shape.json --label OFB-123
-uv run scripts/redis/replay_shape.py --label OFB-123 --teardown
+uv run scripts/redis/replay_shape.py --shape shape.json --label APP-123 --dry-run
+uv run scripts/redis/replay_shape.py --shape shape.json --label APP-123
+uv run scripts/redis/replay_shape.py --label APP-123 --teardown
 ```
 
 A consumer group's pending-entry history (delivery counts, idle times) is server-side and cannot
