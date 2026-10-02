@@ -114,6 +114,7 @@ convenience on top of one:
    (`docs/agents/pii-provenance.md`).
 7. **The tunnel closes itself.** Lazy: no tunnel exists until the first call for a target. A
    watchdog kills any tunnel idle for 120s; `disconnect` closes on demand; atexit/SIGTERM close
+<<<<<<< HEAD
    on exit; a `SessionEnd` hook (`.claude/hooks/redis-triage-tunnel-reap.sh`) reaps an orphan left
    by a hard-killed session. "Must disconnect when done" is mechanical, not remembered.
 8. **Production is gated by policy.** `triage.prod` (local-first, `scripts/lib/triage_policy.py`)
@@ -121,6 +122,13 @@ convenience on top of one:
    not permission. Staging is ungated (`docs/adr/0005`). The flag is read live, so flipping it
    needs no re-register and no session restart. Registration itself is a step **you** run
    (`scripts/triage-mcp.sh sync`) — `aiworks sync` only reports it (`docs/adr/0009`).
+=======
+   on exit; a `SessionEnd` hook (`.claude/hooks/triage-tunnel-reap.sh`, shared with pg-triage)
+   reaps an MCP orphan left by a hard-killed session — a forward signed
+   `-E …/triage-tunnel-<pid>-…` whose owner pid is dead. It reads no `.env` and never touches an
+   unsigned forward (a person's own) or one whose MCP is still running. "Must disconnect when
+   done" is mechanical, not remembered.
+>>>>>>> d396cc9706bb8b12822ffa1d6c8303d4a5ef0462
 
 The agent is never granted `gcloud`. That is on purpose: `gcloud compute ssh <vm> -- <command>`
 is a shell on the production VM, so the tunnel lives inside this server where the argv is built
@@ -139,9 +147,33 @@ REDIS_TRIAGE_FORCE_MASK=1 uv run scripts/redis/redis_triage_mcp.py --verify stag
 `tunnel.sh` is the human's view of the tunnels — deliberately **not** granted to agents:
 
 ```bash
+<<<<<<< HEAD
 scripts/redis/tunnel.sh status          # what is open, or "nothing open"
 scripts/redis/tunnel.sh kill [staging|prod]
+=======
+scripts/redis/tunnel.sh status          # what is open, each listener labelled by owner
+scripts/redis/tunnel.sh kill [<target>…]  # clears MCP-owned / MCP orphan; a manual forward is kept
+>>>>>>> d396cc9706bb8b12822ffa1d6c8303d4a5ef0462
 ```
+
+### Port-in-use behaviour
+
+The tunnel layer is `scripts/lib/gcloud_tunnel.py`, shared with pg-triage (ADR 0017, ssh-forward
+adoption addendum). Every forward the MCP spawns is signed by its own argv —
+`-E …/triage-tunnel-<mcp-pid>-<label>-….log` — and that signature is what every party reads:
+
+- A `local` port already listening is **adopted** when the process table proves it is an ssh
+  forward that is yours (unsigned) or another live MCP session's (signed, owner alive). Adopted
+  means used for connecting only: the MCP never stops it, `tunnel_status` reports
+  `owner: adopted` with the real pid and a `teardown` sentence, and `disconnect` lists it under
+  `adopted_left_running`.
+- A signed forward whose owner pid is **dead** is an orphan: refused, naming
+  `scripts/redis/tunnel.sh status|kill`. Ending the session also clears it — the
+  `.claude/hooks/triage-tunnel-reap.sh` SessionEnd hook kills exactly such orphans (by process
+  group, so the gcloud wrapper dies too) and nothing else.
+- Anything that is not an ssh forward is refused, naming the failed condition.
+
+`tunnel.sh status` labels each listener `MCP-owned | MCP orphan | manual | detached manual`.
 
 ## Local repro — `replay_shape.py`
 
