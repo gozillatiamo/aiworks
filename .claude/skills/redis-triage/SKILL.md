@@ -37,9 +37,18 @@ stop and tell the user to register it — do not improvise another route to a de
 > The redis-triage MCP isn't registered in this session. Setup (see `scripts/redis/README.md`):
 > `gcloud auth login`, run `scripts/triage-mcp.sh sync`, and restart the session.
 
+<<<<<<< HEAD
 `target="staging"` needs nothing further. **`target="prod"` is gated per machine** — if a prod call
 returns a `triage.prod` PermissionError, that machine has not opted in. Don't reroute, and don't
 quietly answer from staging as if it were prod; say which target you can reach and ask:
+=======
+A `REDISSTG_` target (`target="staging:<name>"`) needs nothing further. **A `REDISPROD_` target
+(`target="prod:<name>"`) is gated per machine** — the variable's prefix decides, never a key
+inside its value, and a bare `<name>` declared under both prefixes is refused rather than
+defaulted — if a prod call returns a `triage.prod` PermissionError, that machine has not opted in.
+Don't reroute, and don't quietly answer from staging as if it were prod; say which target you can
+reach and ask:
+>>>>>>> 80962bee4a642c75de0da5eca9a89b5850bf3896
 
 > Production Redis is off on this machine (`triage.prod`). Add `triage: {prod: true}` to
 > `workspace.config.local.yaml` (takes effect immediately, no restart) — or tell me to answer from
@@ -56,6 +65,7 @@ quietly answer from staging as if it were prod; say which target you can reach a
   `KEYS` is absent — use `scan_keys` (bounded, cursor-based). Always `inspect_key` before a
   bulk read; `hgetall_fields` / `set_members` refuse above 1000 elements and name the cursor
   tool to use instead.
+<<<<<<< HEAD
 - **Prod masks credentials at the source.** On `target="prod"`, a value that is a credential
   by key name or by shape comes back as `<redis-secret:sha8>`. The digest is stable, so
   "same token" vs "different token" and "exists" vs "missing" are all still answerable — that
@@ -71,6 +81,22 @@ quietly answer from staging as if it were prod; say which target you can reach a
   place. See `docs/agents/pii-provenance.md`.
 - **Amounts are scaled ×1,000,000.** A cached `user_balance:*` of `100000000` is `100`. Divide
   by `1e6` and name the unit before quoting a figure.
+=======
+- **A `REDISPROD_` target masks credentials at the source.** A value that is a credential by key
+  name or by shape comes back as `<redis-secret:sha8>`. The digest is stable, so "same token"
+  vs "different token" and "exists" vs "missing" are all still answerable — that is nearly
+  always the actual question. A `REDISSTG_` target (a staging box) returns raw values.
+- **Know the egress line.** What may leave into a ticket / chat: key names, inner-system
+  identity (any `*_code`, UUID), TTLs, counts, stream ids, group lag, amounts, and the masked
+  digest. What may **not**: external-world PII in value form (phone, email, crypto wallet, bank
+  account, national id, a person's name) and any unmasked credential. Every value a `REDISPROD_`
+  target returns is fingerprinted into the provenance vault, so the tracker / notify adapters
+  redact exactly those values at egress — don't lean on it; prefer a count or a masked digest in
+  the first place. See `docs/agents/pii-provenance.md`.
+- **Watch the money scale.** If your services cache amounts as fixed-point integers, divide by
+  that scale and name the unit before quoting a figure — a raw cached integer is not the money
+  value.
+>>>>>>> 80962bee4a642c75de0da5eca9a89b5850bf3896
 
 ## Choosing the target
 
