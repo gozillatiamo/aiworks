@@ -155,6 +155,15 @@ if it isn't there). They are prose, not config — Claude reads them as standing
 > Postgres WITHOUT going through `prod_repro_seed.py` is an unmasked prod-data flow and is NOT
 > authorized.
 
+> Production Redis access is ONLY through the redis-triage MCP, tool prefix
+> `mcp__redis_triage__*` — typed READ tools only, with no command passthrough. That server
+> owns its own port-forward and forwards the Redis port ONLY; it is never a remote shell, and the
+> agent holds no `gcloud` grant. Treat every call against a `REDISPROD_` target as a sensitive
+> read-only production read; if any call under this prefix ever mutates Redis, treat it as a
+> production write. A local dev Redis (`mcp__redis`) stays writable. Prod Redis VALUES are never
+> persisted locally: the only sanctioned local repro path is `capture_shape` →
+> `scripts/redis/replay_shape.py`, which writes SYNTHETIC values from a schema.
+
 They live in **Claude local scope; Cursor/Codex project scope (git-ignored overlays)**, not the
 shared `.mcp.json`: Claude Code spawns every enabled server in every session, and prod triage is
 occasional work, so the machines that do it are the ones that carry it. Opt in with one line in
@@ -253,21 +262,10 @@ WHERE email = 'local.admin@bluepi.co.th';
 UPDATE admin SET email = '<your @bluepi.co.th email>'
 WHERE email = 'local.admin@bluepi.co.th';
 
-<<<<<<< HEAD
 -- AGENT → a personal (non-bluepi) Google account
 UPDATE bo_auth_google SET email = '<your personal email>'
 WHERE email = 'local.agent@gmail.com';
 ```
-=======
-> Production Redis access is ONLY through the redis-triage MCP, tool prefix
-> `mcp__redis_triage__*` — typed READ tools only, with no command passthrough. That server
-> owns its own port-forward and forwards the Redis port ONLY; it is never a remote shell, and the
-> agent holds no `gcloud` grant. Treat every call against a `REDISPROD_` target as a sensitive
-> read-only production read; if any call under this prefix ever mutates Redis, treat it as a
-> production write. A local dev Redis (`mcp__redis`) stays writable. Prod Redis VALUES are never
-> persisted locally: the only sanctioned local repro path is `capture_shape` →
-> `scripts/redis/replay_shape.py`, which writes SYNTHETIC values from a schema.
->>>>>>> 80962bee4a642c75de0da5eca9a89b5850bf3896
 
 </details>
 

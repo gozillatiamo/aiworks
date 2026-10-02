@@ -2,7 +2,7 @@
 
 Personal data read from **production** must not land in a ticket, a Slack message, or a
 developer's laptop. Personal-looking data from **local or staging** is test/mock data and is
-explicitly fine — seeded fixtures, `player1@test.com`, `127.0.0.1`, a QA report full of made-up
+explicitly fine — seeded fixtures, `fixture1@example.com`, `127.0.0.1`, a QA report full of made-up
 phone numbers. The gate has to tell those two apart.
 
 It cannot do that by shape, and it cannot do it by context either: in this team prod
@@ -16,8 +16,8 @@ So provenance is tracked at the level of the **value itself**.
               INGRESS (production only)                    EGRESS (anywhere)
   pg-triage MCP     ─┐                              tracker: comment / body
   redis-triage MCP   ├─> HMAC of each personal ───> notify:  message / file
-  observability --env prod │   value → the vault             │
-  prod_repro_seed.py     ─┘                                  ├─ value in the vault? → <prod-pii:…>
+  prod_repro_seed.py     ─┘   value → the vault              │
+                                                             ├─ value in the vault? → <prod-pii:…>
                                                              └─ not in the vault?   → written as-is
 ```
 
@@ -37,13 +37,12 @@ note: production PII was redacted from this ticket text before writing.
 ```
 
 Redaction is a backstop for a slip, not a licence. A finding written as an **aggregate**
-(`COUNT(*)` / `GROUP BY`), an **inner-system identity** (`player_code` / `site_code` / UUID), or
+(`COUNT(*)` / `GROUP BY`), an **inner-system identity** (an entity code / UUID), or
 the **reproduce SQL** reads better and never depends on the vault having seen the value.
 
 ## What always survives
 
-`player_code`, `site_code`, any `*_code`, internal UUIDs, money integers (the `×1,000,000`
-scaled amounts), aggregate counts, and reproduce SQL. These are the ground truth a triage
+Any `*_code` identifier, internal UUIDs, fixed-point money integers, aggregate counts, and reproduce SQL. These are the ground truth a triage
 summary exists to carry, and none of them identify a real-world person.
 
 ## Pieces
@@ -54,12 +53,7 @@ summary exists to carry, and none of them identify a real-world person.
 | `scripts/lib/pii-patterns.txt` | The detector list — what counts as a personal value, plus live credentials (JWT by shape; `access_token` / `Bearer` / `api_key` / `password` by label). A bare hex or base64 run is deliberately **not** a detector: a 40-char hex is a commit SHA, and redacting those would maul ordinary PR prose. One policy, read by every engine. |
 | `scripts/lib/pii-scan.sh` | Shape-only scanning + PDF text extraction. No longer the egress gate. |
 | `scripts/db/pg_triage_mcp.py` | Ingress on `env="prod"` only, in `_query()`: every returned row is fingerprinted. `env="staging"` is never vaulted, and every result says which happened (`pii_vaulted`). |
-<<<<<<< HEAD
-| `scripts/redis/redis_triage_mcp.py` | Ingress on `target="prod"` only, in `_emit()`. Also the one place that goes **further** than redaction: a value that is a *credential* (JWT / opaque token / a value under a `token:*`, `sso:*`, `agent_tokens:*` key) is replaced with `<redis-secret:sha8>` **at the source**, so a live session token never reaches the transcript in the first place — a leaked credential is an account takeover, not a privacy incident, and egress redaction would be too late. `target="staging"` is neither masked nor vaulted. |
-| `scripts/observability/get-logs.sh`, `get-trace.sh` | Ingress on `--env prod` only. A trace id carries no environment, so `get-trace.sh` needs `--env prod` passed explicitly. |
-=======
 | `scripts/redis/redis_triage_mcp.py` | Ingress on a `REDISPROD_` target only, in `_emit()`. Also the one place that goes **further** than redaction: a value that is a *credential* (JWT / opaque token / a value under a `*token*`-ish key) is replaced with `<redis-secret:sha8>` **at the source**, so a live session token never reaches the transcript in the first place — a leaked credential is an account takeover, not a privacy incident, and egress redaction would be too late. A `REDISSTG_` target is neither masked nor vaulted. |
->>>>>>> 80962bee4a642c75de0da5eca9a89b5850bf3896
 | `scripts/db/prod_repro_seed.py` | Ingress (pre-mask) + the local-sandbox mask it already did — for a `"env": "prod"` source. A `"env": "staging"` source is loaded verbatim and never vaulted. |
 | `scripts/tracker/lib.sh` → `tracker_redact_prod_pii` | Egress: ticket comment + body + estimate reason. |
 | `scripts/notify/send.sh` → `redact_prod_pii`, `outbound_gate` | Egress: Slack text, caption, and file uploads. |
