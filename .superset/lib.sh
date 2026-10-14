@@ -676,28 +676,56 @@ ensure_agent_harnesses() {
 #
 # This matters most for caveman: it is the workspace's output-compression baseline, preloaded
 # by all 16 agent definitions. Without the install those 16 preloads resolve to nothing.
+#
+# A LINKED WORKTREE is not its own project (docs/adr/0042). Claude Code keys a worktree's project
+# by its MAIN checkout path (measured 2026-10-04: a worktree with no registry row of its own
+# loaded every plugin registered for the main checkout; a plain clone did not). A per-worktree
+# install therefore only added a registry row nothing ever removed and re-serialised the tracked
+# .claude/settings.json, dirtying every fresh worktree. So a worktree is reconciled AGAINST its
+# main checkout's entry, installing there only what the worktree's branch declares and the main
+# checkout lacks. An independent clone inside the worktree still installs for itself.
 ensure_claude_plugins() {
   command -v claude >/dev/null 2>&1 || { log "claude CLI not found — skipping plugin install."; return 0; }
   command -v jq >/dev/null 2>&1     || { warn "jq unavailable — cannot read enabledPlugins; install workspace plugins by hand (claude plugin install <plugin>@<marketplace> -s project)."; return 0; }
   # setup.sh cd's to the workspace root before anything runs (`cd "$(dirname "$0")/.."`), and
   # the rest of lib.sh anchors on $PWD for the same reason. Not SUPERSET_ROOT_PATH — that is a
   # DIFFERENT thing (the source worktree a fresh one copies its local state from).
-  local root="$PWD" dir
+  local root="$PWD" dir main
   for dir in "$root" "$root"/*/; do
     dir="${dir%/}"
     # The root always counts; a sibling directory only when it is a clone (node_modules/, docs/
     # and the generated mirrors carry no .git and declare no plugins of their own).
     [[ "$dir" == "$root" || -e "$dir/.git" ]] || continue
     [[ -f "$dir/.claude/settings.json" ]] || continue
-    ensure_claude_plugins_in "$dir"
+    main="$(git_main_checkout "$dir")"
+    if [[ "$main" != "$(cd "$dir" 2>/dev/null && pwd -P)" ]]; then
+      log "$dir is a linked worktree — plugins are the main checkout's ($main)."
+      ensure_claude_plugins_in "$main" "$dir/.claude/settings.json"
+    else
+      ensure_claude_plugins_in "$dir"
+    fi
   done
   return 0
 }
 
+# Physical path of the main checkout that owns <dir>'s git repo — Claude Code keys a linked
+# worktree's project by it (docs/adr/0042). Prints <dir> itself (physical) for a main checkout, a
+# non-repo, a bare main repo, or anything unresolvable, so callers can compare and fall back.
+git_main_checkout() {  # <dir>
+  local d c m
+  d="$(cd "$1" 2>/dev/null && pwd -P)" || { printf '%s\n' "$1"; return 0; }
+  c="$(git -C "$d" rev-parse --git-common-dir 2>/dev/null)" || { printf '%s\n' "$d"; return 0; }
+  case "$c" in /*) ;; *) c="$d/$c" ;; esac
+  m="$(cd "$(dirname "$c")" 2>/dev/null && pwd -P)" || m=""
+  if [[ -n "$m" && -d "$m/.git" ]]; then printf '%s\n' "$m"; else printf '%s\n' "$d"; fi
+}
+
 # The per-project half of ensure_claude_plugins. Separate so `aiworks update` can reuse the same
-# path resolution, and so a single project can be reconciled on its own.
-ensure_claude_plugins_in() {  # <project-dir>
-  local dir="$1" settings="$1/.claude/settings.json"
+# path resolution, and so a single project can be reconciled on its own. The optional second arg
+# is the settings file to read declarations from when it is not <project-dir>'s own — a linked
+# worktree's branch, reconciled against its main checkout's install.
+ensure_claude_plugins_in() {  # <project-dir> [settings-file]
+  local dir="$1" settings="${2:-$1/.claude/settings.json}"
   local reg="$HOME/.claude/plugins/installed_plugins.json" key mp src phys
   phys="$(cd "$dir" 2>/dev/null && pwd -P)" || phys="$dir"
   while IFS= read -r key; do
@@ -835,13 +863,36 @@ install_dap_script() {
   return 0
 }
 
+# Setup progress lock (per-worktree; git-ignored under .superset/run/). Written the moment real
+# work begins and removed on exit via trap. A fresh Superset worktree starts an agent session
+# BEFORE the long clone+onboard finishes, so the SessionStart readiness check
+# (.claude/hooks/repo-health-check.sh) reads this lock to steer the agent to WAIT rather than
+# treat an un-cloned repo as missing — and, crucially, to tell "setup is still running" apart
+# from "setup never ran / crashed": a graceful failure trips the EXIT trap and removes the lock
+# (the user already saw the error), while a hard kill (kill -9 / crash / power loss) skips the
+# trap and leaves a STALE lock the readiness check detects by testing the recorded pid's
+# liveness. Best-effort: a failed write never breaks setup. Call it at TOP LEVEL of the setup
+# shell (never inside a subshell) so `$$` is the pid the readiness check probes, and AFTER the
+# --help / prerequisite exits so neither leaves a lock behind.
+#
+#   setup_lock_acquire <path>
+setup_lock_acquire() {
+  local lock="$1"
+  mkdir -p "$(dirname "$lock")" 2>/dev/null || true
+  printf 'pid=%s\nstarted_epoch=%s\nstarted=%s\n' "$$" "$(date +%s)" "$(date +%Y-%m-%dT%H:%M:%S)" > "$lock" 2>/dev/null || true
+  # shellcheck disable=SC2064  # expand $lock now: the trap must name this path, not a later value
+  trap "rm -f '$lock' 2>/dev/null || true" EXIT INT TERM
+  return 0
+}
+
 # Ensure /etc/hosts maps each given hostname to a loopback IP, for LOCAL multi-tenant dev.
-# A player site picks its theme + config from the request HOST (host-based theme resolution),
-# so locally you reach a themed site by a dedicated hostname pointing at the loopback, letting
-# the Host header carry the site identity (e.g. paotl.<domain> / ohnbl.<domain> → 127.0.0.1).
+# A multi-tenant app that resolves the tenant from the request Host header is reached locally
+# by a dedicated hostname pointing at the loopback, letting the Host header carry the tenant
+# identity (e.g. app.<domain> / admin.<domain> → 127.0.0.1).
 # IDEMPOTENT (adds ONLY the hostnames not already mapped, so re-runs are no-ops) and BEST-EFFORT
 # (editing /etc/hosts needs root; if that's unavailable we print the lines to add by hand and
 # carry on — NEVER aborts setup, which runs under `set -e`). bash 3.2 safe.
+# HOSTS_FILE overrides the target file (tests point it at a temp file; no sudo then).
 #
 #   ensure_hosts_entries <ip> <host> [<host>…]
 ensure_hosts_entries() {
@@ -851,7 +902,7 @@ ensure_hosts_entries() {
 
   # Which requested hostnames are NOT yet mapped to a loopback line? Match a `127.0.0.1|::1`
   # line carrying the host as a whole space-delimited token, so a shared line such as
-  # `127.0.0.1 localhost paotl.oneforbet.local` (or a trailing `# comment`) still counts as
+  # `127.0.0.1 localhost app.example.test` (or a trailing `# comment`) still counts as
   # present. Escape regex metachars in the host (FQDNs carry '.') so the match is literal.
   for h in "$@"; do
     h_re="$(printf '%s' "$h" | sed 's/[.[\*^$]/\\&/g')"
@@ -894,6 +945,24 @@ ensure_hosts_entries() {
   } | $SUDO tee -a "$hosts_file" >/dev/null \
     && log "$hosts_file: mapped ${missing[*]} → $ip." \
     || warn "$hosts_file: could not append the host aliases (${missing[*]}) — add them by hand: $ip <host>."
+  return 0
+}
+
+# Run each product's optional `setup_product` hook (.superset/products/<product>.sh, except the
+# example.sh template) — the home for org-specific setup (local host aliases, …) so a downstream
+# repo never edits setup.sh. Each product runs in a SUBSHELL so two product files cannot clobber
+# each other's arrays/functions, and a failing hook warns and continues: setup runs under
+# `set -e` and must never abort here. Local stack only — never provision deployed-environment
+# access from a hook (docs/adr/0009). Hooks must be idempotent (setup re-runs).
+run_product_setup_hooks() {
+  local f name
+  for f in .superset/products/*.sh; do
+    [[ -f "$f" ]] || continue
+    name="$(basename "$f" .sh)"
+    [[ "$name" == example ]] && continue
+    ( load_product "$name"; if declare -F setup_product >/dev/null; then setup_product; fi ) \
+      || warn "$name: setup_product failed — continuing."
+  done
   return 0
 }
 
@@ -1097,6 +1166,66 @@ default_product() {
     for f in "${files[@]}"; do basename "$f" .sh | sed 's/^/  - /' >&2; done
   fi
   return 1
+}
+
+# Terraform local init from the root workspace, same switch as .env (symlink|copy).
+# cwd is the worktree. Shares .terraform (backend pointer + provider cache) plus a
+# gitignored .terraform.lock.hcl and terraform.tfvars. A committed lock is left alone.
+# `.terraform/` in gitignore does not match a symlink, so info/exclude lists `.terraform`.
+# rm -rf never follows a symlink — that would delete the root's init.
+provision_tf_local() {  # <root_ws> <symlink|copy>
+  local root_ws="$1" mode="$2" rel repo inside base src exclude tf_count=0 tf_verb
+  if [[ "$mode" == symlink ]]; then log "Symlinking Terraform local init from the root workspace ($root_ws)…"
+  else                              log "Copying Terraform local init from the root workspace ($root_ws)…"; fi
+  while IFS= read -r -d '' rel; do
+    rel="${rel#./}"
+    [[ "$rel" == */* ]] || continue
+    repo="${rel%%/*}"
+    inside="${rel#"$repo"/}"
+    if [[ ! -e "$repo/.git" ]]; then
+      warn "$repo not cloned here — skipping $rel."
+      continue
+    fi
+    base="$(basename "$rel")"
+    if [[ "$base" != .terraform ]] && ! git -C "$repo" check-ignore -q -- "$inside"; then
+      continue
+    fi
+    src="$root_ws/$rel"
+    mkdir -p "$(dirname "$rel")"
+    if [[ "$mode" == symlink ]]; then
+      if [[ -L "$rel" && "$(readlink "$rel")" == "$src" ]]; then
+        tf_count=$((tf_count + 1))
+      else
+        if [[ -L "$rel" ]]; then rm -f "$rel"
+        elif [[ -d "$rel" ]]; then rm -rf "$rel"
+        elif [[ -e "$rel" ]]; then rm -f "$rel"
+        fi
+        if ln -s "$src" "$rel" 2>/dev/null; then echo "    linked $rel"; tf_count=$((tf_count + 1))
+        else warn "could not symlink $rel"; fi
+      fi
+    else
+      if [[ -L "$rel" ]]; then rm -f "$rel"
+      elif [[ -d "$rel" ]]; then rm -rf "$rel"
+      elif [[ -e "$rel" ]]; then rm -f "$rel"
+      fi
+      if cp -a "$src" "$rel" 2>/dev/null; then echo "    copied $rel"; tf_count=$((tf_count + 1))
+      else warn "could not copy $rel"; fi
+    fi
+    if [[ "$base" == .terraform ]]; then
+      exclude="$(git -C "$repo" rev-parse --git-path info/exclude 2>/dev/null || true)"
+      if [[ -n "$exclude" ]]; then
+        [[ "$exclude" == /* ]] || exclude="$repo/$exclude"
+        mkdir -p "$(dirname "$exclude")"
+        touch "$exclude"
+        grep -qxF '.terraform' "$exclude" 2>/dev/null || echo '.terraform' >> "$exclude"
+      fi
+    fi
+  done < <(cd "$root_ws" && find . \
+      \( -path ./scripts -o -name node_modules -o -name .git -o -name .next -o -name dist -o -name build -o -name target -o -name .venv -o -name db-data \) -prune \
+      -o -type d -name '.terraform' -print0 -prune \
+      -o -type f \( -name '.terraform.lock.hcl' -o -name 'terraform.tfvars' \) -print0)
+  tf_verb="linked"; [[ "$mode" == copy ]] && tf_verb="copied"
+  log "$tf_verb $tf_count Terraform local path(s) from the root workspace."
 }
 
 # Source the product definition file; lists available products on a miss.

@@ -8,12 +8,8 @@
   "enabledMcpjsonServers": [
     "postgres_main",
     "postgres_secondary",
-    "sonarqube",
     "redis",
     "graphify_docs"
-  ],
-  "disabledMcpjsonServers": [
-    "mcp-image"
   ],
   "permissions": {
     "allow": [
@@ -62,6 +58,8 @@
       "mcp__postgres_main",
       "mcp__redis",
       "mcp__pg_triage",
+      "mcp__n8n",
+      "mcp__n8n__n8n_call",
       "mcp__redis_triage",
       "mcp__claude_ai_Figma__get_screenshot",
       "mcp__claude_ai_Figma__get_metadata",

@@ -83,8 +83,12 @@ cp scripts/notify/.env.example  scripts/notify/.env    # Slack token
 > 🔍 **MCP secrets (workspace-root `.env`)**. Put MCP tokens in the git-ignored root `.env`
 > (loaded by the committed `.envrc` → `dotenv` / [direnv](https://direnv.net)). Do **not** put
 > them in `.claude/settings.local.json` — that file only enables servers / prefs. Stdio
-> wrappers under `scripts/mcp/` (e.g. `mcp-image`, `n8n-mcp`) read `.env` themselves so Cursor
-> works without inheriting direnv. Typical keys:
+> wrappers under `scripts/mcp/` (e.g. `mcp-image`, `sonarqube`) read `.env` themselves (falling back
+> to the main checkout's from a fresh worktree) so Cursor works without inheriting direnv. A
+> configured server connects on session start: `mcp-image` / `sonarqube` are approved when their
+> config flag is on AND their key is present; `n8n` is on demand — registered by
+> `scripts/triage-mcp.sh sync` only when both `N8N_MCP_*` keys are set, and it reaches the remote
+> only when a tool is called (`docs/adr/0043`). Typical keys:
 > ```sh
 > brew install direnv                       # + hook your shell:  eval "$(direnv hook zsh)"
 > # GEMINI_API_KEY=…          # mcp-image (https://aistudio.google.com/apikey)
@@ -113,6 +117,18 @@ shared MCP services. Idempotent, safe to re-run:
 | `agent-webservice/.env` + `.env.local` | backend (`.env.local` required by docker-compose) |
 | `backoffice/.env` · `front-end/.env` · `paotung-template/.env` + `.env.local` | web apps |
 | `agent-webservice/.env.amb` | AMB aggregator — without it `run` skips the AMB phase ([docs](agent-webservice/docs/amb_setup_flow.md)) |
+A Superset worktree runs the same `setup.sh` automatically (`.superset/config.json`). Cloning
+takes minutes while the agent session starts at once, so a `SessionStart` hook reports which
+repos are ready and whether setup is still running until it finishes
+(`.claude/hooks/repo-health-check.sh --status`; see `docs/agents/superset.md`).
+
+**5. Fill the repo env files.** Setup ends with an **ACTION REQUIRED** list of the
+`.env` files still needing real values — fill each one (ask a teammate for working values).
+
+**6. Define + run your local stack** (optional). Copy
+`.superset/products/example.sh` to `.superset/products/<product-id>.sh`, declare your
+repos per tier (databases / backends / frontends) and, if you need organisation-only setup
+such as local host aliases, an optional `setup_product` hook that setup runs for you, then:
 
 4.1 glab auth login
 ```sh

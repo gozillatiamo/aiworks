@@ -19,19 +19,16 @@
 #    settings). Neither is tracked, so a fresh worktree carries neither. SUPERSET_LOCAL
 #    (default symlink) → =skip to manage them yourself. Best-effort — a missing source is
 #    simply skipped.
-# 2. Symlinks the ADAPTER credentials NEXT — the tracker / notify / VCS adapters each read a
-#    git-ignored scripts/<adapter>/.env (Jira / Slack / GitLab creds). A fresh worktree carries
-#    none, so the adapters would run against stub .env; provision them from the root workspace
-#    BEFORE host tooling / aiworks sync so every step after (and any adapter call during sync)
-#    has real credentials. Honors SUPERSET_ENV like the rest of .env provisioning (default
-#    symlink; =copy snapshots per-worktree; =skip leaves them). Best-effort — a missing source
-#    is simply skipped.
+# 2. Provisions the adapter credentials (scripts/tracker, scripts/notify, scripts/vcs — each
+#    reads a git-ignored .env) from the root workspace NEXT, before host tooling / sync, so
+#    every later step and any adapter call during sync runs on real credentials. Honors
+#    SUPERSET_ENV like step 5 (default symlink; =copy; =skip).
 # 3. Ensures the host CLI tooling is present — installs (if missing) jq, used by aiworks
 #    itself (.code-workspace generation, VS Code settings merge) and the tracker/notify
 #    adapters (Homebrew / apt, else the official static binary); ngrok, used by the run
 #    phase's optional third-party hook (run.sh Phase 4 can tunnel a port through it; macOS: Homebrew, Linux:
 #    the official apt repo, else a static binary); glab, the GitLab CLI the VCS adapter
-#    (scripts/vcs/) drives (Homebrew, else the official release tarball); pnpm, the package
+#    (scripts/vcs/) drives (Homebrew, else the official release tarball); and pnpm, the package
 #    manager the pnpm-based repos need for the step-6 dependency install (corepack, else
 #    Homebrew / npm -g / the official standalone installer); and dap, the Debug Adapter Protocol
 #    client the debugging-code skill drives (Homebrew tap AlmogBaku/tap/dap, else the official
@@ -43,18 +40,15 @@
 #    Cursor/VS Code
 #    search re-inclusion, scripts/dev.sh, lifecycle hooks); -y skips its prompt.
 # 5. Copies the REAL local state from the root workspace into this worktree — a fresh
-#    worktree carries none of its own: every .env / .env.* (every repo + .superset/.env;
-#    the adapter .env are done in step 2) recursively, AND every repo's seeded db-data
-#    Postgres cluster. Runs before the MCP services so they come up on real config + a seeded DB.
+#    worktree carries none of its own: every .env / .env.* (every repo + adapter +
+#    .superset/.env) recursively, Terraform local init (.terraform, the lock file,
+#    terraform.tfvars — same SUPERSET_ENV switch), every repo's seeded db-data Postgres
+#    cluster, AND any Android release-signing secrets (key.properties + the keystore).
+#    Runs before the MCP services so they come up on real config + a seeded DB.
 # 6. Installs Node dependencies in every repo that has a package.json
-#    (pnpm when the repo uses pnpm, npm otherwise — aiworks does not do this), then
-#    seeds any missing repo .env from .env.example.
-# 6b. Maps the seeded player-site subdomains to 127.0.0.1 in /etc/hosts — paotl.<domain>
-#    (PAOTUNG) and ohnbl.<domain> (OHANABET), where <domain> is OFB_DOMAIN_NAME from
-#    agent-webservice/.env (default oneforbet.local) — so a themed player site resolves
-#    locally by host (host-based theme resolution; see README "Visit a site by its site
-#    code"). Runs after the .env step so it reads the real domain. Idempotent (adds ONLY
-#    the names not already mapped) + best-effort (needs root; warns and continues).
+#    (pnpm when the repo uses pnpm, npm otherwise — aiworks does not do this), checks each
+#    repo's .env, then runs each product's optional `setup_product` hook
+#    (.superset/products/<product>.sh) — the home for org-specific setup.
 # 7. Starts the shared MCP service containers, then reports which repos still
 #    need their .env reviewed.
 #
@@ -87,24 +81,9 @@ if ! command -v mani >/dev/null 2>&1; then
   exit 1
 fi
 
-# ── Setup progress lock (per-worktree; git-ignored under .superset/run/). Written the moment
-# real work begins and removed on exit via trap. A fresh Superset worktree starts a Claude Code
-# session BEFORE this long clone+onboard finishes, so the SessionStart health check
-# (.claude/hooks/repo-health-check.sh) reads this lock to steer Claude to WAIT rather than treat
-# an un-cloned repo as missing — and, crucially, to tell "setup is still running" apart from
-# "setup never ran / crashed": a graceful failure trips the EXIT trap and removes the lock (the
-# user already saw the error), while a hard kill (kill -9 / crash / power loss) skips the trap and
-# leaves a STALE lock the health check detects by testing the recorded pid's liveness. Best-effort:
-# a failed write never breaks setup. Placed AFTER the --help/mani-missing exits so neither leaves
-# a lock behind.
-SETUP_LOCK=".superset/run/setup.lock"
-mkdir -p .superset/run 2>/dev/null || true
-trap 'rm -f "$SETUP_LOCK" 2>/dev/null || true' EXIT INT TERM
-{
-  printf 'pid=%s\n'            "$$"
-  printf 'started_epoch=%s\n'  "$(date +%s)"
-  printf 'started=%s\n'        "$(date +%Y-%m-%dT%H:%M:%S)"
-} > "$SETUP_LOCK" 2>/dev/null || true
+# ── Setup progress lock — read by the SessionStart readiness check to tell "running" from
+# "crashed" from "never ran" (see setup_lock_acquire in lib.sh). Top level, not a subshell.
+setup_lock_acquire .superset/run/setup.lock
 
 # ── Resolve the root workspace — the source of the git-ignored local state a fresh worktree
 # carries NONE of. Superset sets SUPERSET_ROOT_PATH; for a MANUAL `git worktree` (no Superset)
@@ -166,12 +145,12 @@ if [[ "$has_root" == 1 ]]; then
 fi
 
 # ── 2. Adapter credentials NEXT — the tracker / notify / VCS adapters (scripts/tracker,
-# scripts/notify, scripts/vcs) each read a git-ignored .env holding real creds (Jira, Slack,
-# GitLab). A fresh worktree carries none, so the adapters would run against stub .env. Provision
-# each from the root workspace up front — BEFORE host tooling / aiworks sync — so every step
-# after (and any adapter call during sync) has real credentials. Honors SUPERSET_ENV like the
-# general .env sweep in step 5 (default symlink; =copy snapshots per-worktree; =skip leaves them);
-# step 5 prunes the top-level scripts/ so each adapter .env is provisioned here in exactly one place.
+# scripts/notify, scripts/vcs) each read a git-ignored .env holding real creds. A fresh worktree
+# carries none, so the adapters would run against a stub .env. Provision each from the root
+# workspace up front — BEFORE host tooling / aiworks sync — so every step after (and any adapter
+# call during sync) has real credentials. Honors SUPERSET_ENV like the general .env sweep in
+# step 5 (default symlink; =copy snapshots per-worktree; =skip leaves them); step 5 prunes the
+# top-level scripts/ so each adapter .env is provisioned here in exactly one place.
 if [[ "$has_root" == 1 ]]; then
   adapter_env_mode="${SUPERSET_ENV:-symlink}"
   if [[ "$adapter_env_mode" == skip ]]; then
@@ -202,7 +181,7 @@ fi
 # ── 3. Host CLI prerequisites (mac/linux). jq for aiworks itself (.code-workspace generation,
 # VS Code settings merge) + the tracker/notify adapters — so it comes first; ngrok so the run
 # phase's optional third-party hook can tunnel a local port; glab (GitLab CLI) for the VCS adapter;
-# pnpm so step 5 can install deps for the pnpm-based repos (else node_install skips them); uv for
+# pnpm so step 6 can install deps for the pnpm-based repos (else node_install skips them); uv for
 # Python-backed workspace tools and triage MCPs; dap (Debug Adapter Protocol client) for the
 # debugging-code skill. Best-effort — guarded so a failure never aborts setup.
 log "Ensuring host tooling (jq, ngrok, glab, pnpm, uv, dap, headroom)…"
@@ -225,6 +204,8 @@ ensure_headroom || true
 # every clone that declares one, so a repo-only session is served by its own project too.
 # Declaring is not installing — measured: a repo whose settings.json
 # carried enabledPlugins still answered NOT-FOUND for caveman:caveman until the install ran.
+# A linked worktree is served by its MAIN checkout's install (Claude Code keys the project by
+# that path — docs/adr/0042), so here it is a registry read, never a per-worktree install.
 # After ensure_jq, since it reads the settings with jq.
 ensure_harness_plugins || true
 ensure_harness_statuslines || true
@@ -242,10 +223,15 @@ scripts/aiworks sync "${sync_args[@]}"
 # this worktree from the root workspace — by DEFAULT as symlinks (one source of truth; cheap):
 #   • every .env / .env.* file (except .env.example, which is committed upstream and already
 #     travels with the clone), recursively, preserving each file's relative path — every
-#     repo's env AND .superset/.env (read by the MCP service containers in step 7). The adapter
-#     .env under scripts/ are provisioned in step 2, so the top-level scripts/ is pruned below.
+#     repo's env AND .superset/.env (read by the MCP service containers in step 7); the
+#     adapters' own scripts/*/.env were already provisioned in step 2 and are pruned here.
 #     SUPERSET_ENV (default symlink) → symlink each at the root's (edit once, every worktree
 #     sees it), =copy for an independent per-worktree snapshot, or =skip to manage them yourself.
+#   • Terraform local init, same SUPERSET_ENV switch: a `.terraform` directory (backend
+#     pointer + provider cache), plus a gitignored `.terraform.lock.hcl` and `terraform.tfvars`
+#     beside it. Remote state stays in the backend; this only shares the local init so
+#     `terraform plan` works in a fresh worktree. A `.terraform/` gitignore does not match a
+#     symlink, so the repo's `.git/info/exclude` also lists `.terraform`.
 #   • <repo>/db-data — a seeded local Postgres cluster a DB repo's containers bind-mount;
 #     without it the local DB comes up empty. Every <repo>/db-data dir found in the root
 #     workspace is provisioned. SUPERSET_DB_DATA (default symlink — instant, no big copy,
@@ -287,10 +273,50 @@ if [[ "$has_root" == 1 ]]; then
     log "$env_verb $env_count env file(s) from the root workspace."
   fi
 
+  # Terraform local init — same SUPERSET_ENV switch as .env. See the step-5 header.
+  if [[ "$env_mode" == skip ]]; then
+    log "terraform: SUPERSET_ENV=skip — leaving tf local state as-is."
+  else
+    provision_tf_local "$root_ws" "$env_mode"
+  fi
+
+  # .superset/products/*.sh — the real product definition(s) (git-ignored; only example.sh
+  # ships with a clone). Provisioning mode → SUPERSET_PRODUCTS (default: symlink). See the
+  # step-5 header above for why a fresh worktree needs this at all.
+  products_mode="${SUPERSET_PRODUCTS:-symlink}"
+  if [[ "$products_mode" == skip ]]; then
+    log "product files: SUPERSET_PRODUCTS=skip — leaving .superset/products/ as-is."
+  else
+    products_count=0
+    for p_src in "$root_ws"/.superset/products/*.sh; do
+      [[ -f "$p_src" ]] || continue
+      p_base="$(basename "$p_src")"
+      [[ "$p_base" == example.sh ]] && continue
+      p_dst=".superset/products/$p_base"
+      mkdir -p .superset/products
+      if [[ "$products_mode" == symlink ]]; then
+        if [[ -L "$p_dst" && "$(readlink "$p_dst")" == "$p_src" ]]; then products_count=$((products_count + 1)); continue; fi
+        rm -f "$p_dst" 2>/dev/null   # replace any stale link / copied file with the link
+        if ln -s "$p_src" "$p_dst" 2>/dev/null; then echo "    linked $p_dst"; products_count=$((products_count + 1))
+        else warn "could not symlink $p_dst"; fi
+      else
+        [[ -L "$p_dst" ]] && rm -f "$p_dst"   # was a symlink → drop it before copying the file in
+        if cp "$p_src" "$p_dst" 2>/dev/null; then echo "    copied $p_dst"; products_count=$((products_count + 1))
+        else warn "could not copy $p_dst"; fi
+      fi
+    done
+    if [[ "$products_count" -gt 0 ]]; then
+      products_verb="linked"; [[ "$products_mode" == copy ]] && products_verb="copied"
+      log "$products_verb $products_count product definition file(s) from the root workspace."
+    else
+      warn "no real .superset/products/*.sh at the root workspace ($root_ws) — setup/run/teardown will fail to resolve a default product unless one is passed explicitly."
+    fi
+  fi
+
   # <repo>/db-data — seeded local Postgres clusters (git-ignored). A DB repo's containers
   # bind-mount its db-data subdirs, so without it the local DB comes up empty. Every
   # <repo>/db-data dir found in the root workspace is provisioned here. Provisioning mode →
-  # SUPERSET_DB_DATA (default: symlink). See the env note above (same step) for the trade-offs.
+  # SUPERSET_DB_DATA (default: symlink). See the step-5 header above for the trade-offs.
   db_mode="${SUPERSET_DB_DATA:-symlink}"
   if [[ "$db_mode" == skip ]]; then
     log "db-data: SUPERSET_DB_DATA=skip — leaving seeded DB clusters as-is."
@@ -356,6 +382,55 @@ if [[ "$has_root" == 1 ]]; then
     done
   fi
 
+  # Android release-signing secrets — <repo>/android/key.properties + the keystore it
+  # references live ONLY on the local clone (git-ignored: key.properties + **/*.jks), so a
+  # fresh worktree carries none and android/app/build.gradle.kts silently falls back to DEBUG
+  # signing. Provision them from the root workspace like .env / db-data above: for every
+  # <repo>/android/key.properties present at the root, link that file plus any keystore
+  # (*.jks / *.keystore) beside it or under app/. Provisioning mode → SUPERSET_SIGNING
+  # (default: symlink — one source of truth for the keystore; edit once, every worktree sees
+  # it). =copy for a per-worktree snapshot, =skip to manage them yourself. No key.properties
+  # at the root → silent no-op (non-Flutter workspaces, or a root that never set signing up).
+  sign_mode="${SUPERSET_SIGNING:-symlink}"
+  if [[ "$sign_mode" == skip ]]; then
+    log "signing secrets: SUPERSET_SIGNING=skip — leaving them as-is."
+  else
+    # Link (or copy) one root-relative file into this worktree; return 1 if the root lacks it.
+    provision_signing_file() {
+      local rel="$1" src="$root_ws/$1"
+      [[ -f "$src" ]] || return 1
+      mkdir -p "$(dirname "$rel")"
+      if [[ "$sign_mode" == copy ]]; then
+        [[ -L "$rel" ]] && rm -f "$rel"                          # was a symlink → drop before copy
+        if cp "$src" "$rel" 2>/dev/null; then echo "    copied $rel"; return 0; fi
+        warn "could not copy $rel"; return 1
+      fi
+      if [[ -L "$rel" && "$(readlink "$rel")" == "$src" ]]; then return 0; fi   # already linked
+      rm -f "$rel" 2>/dev/null                                    # replace stale link / copied file
+      if ln -s "$src" "$rel" 2>/dev/null; then echo "    linked $rel"; return 0; fi
+      warn "could not symlink $rel"; return 1
+    }
+    sign_count=0
+    for kp_src in "$root_ws"/*/android/key.properties; do
+      [[ -f "$kp_src" ]] || continue                             # literal pattern when unmatched
+      android_dir="$(dirname "${kp_src#"$root_ws"/}")"           # e.g. your-app/android
+      if provision_signing_file "$android_dir/key.properties"; then sign_count=$((sign_count + 1)); fi
+      for ks_src in "$root_ws/$android_dir"/*.jks     "$root_ws/$android_dir"/*.keystore \
+                    "$root_ws/$android_dir"/app/*.jks "$root_ws/$android_dir"/app/*.keystore; do
+        [[ -f "$ks_src" ]] || continue
+        if provision_signing_file "${ks_src#"$root_ws"/}"; then sign_count=$((sign_count + 1)); fi
+      done
+    done
+    if [[ "$sign_count" -gt 0 ]]; then
+      sign_verb="linked"; [[ "$sign_mode" == copy ]] && sign_verb="copied"
+      log "$sign_verb $sign_count Android signing secret(s) from the root workspace."
+    fi
+  fi
+else
+  # No separate root to copy from: this IS the root/main worktree (so the git-ignored state is
+  # already here), or it's a standalone checkout (not a linked worktree). Either way there's
+  # nothing to copy — the .env check in step 6 still seeds any missing .env from .env.example.
+  log "No separate root workspace — skipping the root state copy (this is the root/main worktree, or a standalone checkout). Set SUPERSET_ROOT_PATH=<path> to copy from a specific checkout."
 fi
 
 # ── 6. Install Node dependencies in every repo that has a package.json (aiworks does not).
@@ -384,6 +459,11 @@ for repo in */; do
     ENV_TODO+=("$repo/.env.local")
   fi
 done
+
+# ── 6b. Product setup hooks — each .superset/products/<product>.sh may define an optional
+# `setup_product` (local host aliases, …): org-specific setup lives THERE, never in this file.
+# Runs after the .env check so every repo's .env exists on disk for the product's own logic.
+run_product_setup_hooks
 
 # NOTE: Cursor (.cursorindexingignore) and VS Code (.vscode/settings.json) search
 # re-inclusion, plus the per-repo adapter symlinks, are handled by `aiworks sync` above
