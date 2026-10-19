@@ -9,6 +9,8 @@
       "Mcp(claude_ai_Figma:search_design_system)",
       "Mcp(codegraph:*)",
       "Mcp(graphify_docs:*)",
+      "Mcp(n8n:*)",
+      "Mcp(n8n:n8n_call)",
       "Mcp(pg_triage:*)",
       "Mcp(postgres_main:*)",
       "Mcp(postgres_secondary:*)",

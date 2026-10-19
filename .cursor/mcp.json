@@ -1,0 +1,67 @@
+{
+  "mcpServers": {
+    "codegraph": {
+      "alwaysLoad": true,
+      "args": [
+        "serve",
+        "--mcp"
+      ],
+      "command": "codegraph",
+      "type": "stdio"
+    },
+    "graphify_docs": {
+      "command": "graphify-mcp",
+      "type": "stdio"
+    },
+    "k8s_triage": {
+      "args": [
+        "run",
+        "--quiet",
+        "/Users/employee/projects/bluepi/ai-workspace/scripts/k8s/k8s_triage_mcp.py"
+      ],
+      "command": "uv"
+    },
+    "monitoring_triage": {
+      "args": [
+        "run",
+        "--quiet",
+        "/Users/employee/projects/bluepi/ai-workspace/scripts/monitoring/monitoring_triage_mcp.py"
+      ],
+      "command": "uv"
+    },
+    "pg_triage": {
+      "args": [
+        "run",
+        "--quiet",
+        "/Users/employee/projects/bluepi/ai-workspace/scripts/db/pg_triage_mcp.py"
+      ],
+      "command": "uv"
+    },
+    "postgres_main": {
+      "type": "sse",
+      "url": "http://localhost:25432/sse"
+    },
+    "postgres_secondary": {
+      "type": "sse",
+      "url": "http://localhost:25433/sse"
+    },
+    "redis": {
+      "args": [
+        "--from",
+        "redis-mcp-server@latest",
+        "redis-mcp-server",
+        "--url",
+        "redis://localhost:6379"
+      ],
+      "command": "uvx"
+    },
+    "redis_triage": {
+      "args": [
+        "run",
+        "--quiet",
+        "/Users/employee/projects/bluepi/ai-workspace/scripts/redis/redis_triage_mcp.py"
+      ],
+      "command": "uv"
+    }
+  }
+}

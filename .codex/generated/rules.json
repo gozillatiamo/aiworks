@@ -404,7 +404,7 @@
         "agent-webservice/src/routes/external_game_route/amb_common_flow_route.rs",
         "agent-webservice/src/services/seamless_middleware_service.rs"
       ],
-      "sha256": "f418c60328c85f7a6a1ac64e876bb287e3bb87a5f37c414e5cd46f2d46734e52",
+      "sha256": "03fd9664d75aadd4b6be6f88e02f30416b7d5c0ccc02c40508081221abad9976",
       "source": "agent-webservice/.claude/rules/tracing_logging/aggregator_proxy_otel.md"
     },
     {
@@ -435,7 +435,7 @@
         "agent-webservice/src/sse/**",
         "agent-webservice/src/logger.rs"
       ],
-      "sha256": "cdf19c21b9916f0a4b94b8b09584d501bd3d2cac0809562b5023f070a28ab390",
+      "sha256": "65cd6d57a5b86015937912756e01a47984e862e68ba4dd64e44a6b182ec2b457",
       "source": "agent-webservice/.claude/rules/tracing_logging/instrumentation.md"
     },
     {
@@ -630,7 +630,7 @@
       "scopes": [
         "seamless-api/app/**"
       ],
-      "sha256": "0437435fc1080b799bc300a42653f603ed5d1c113027d2f17d2515d2561b1183",
+      "sha256": "11566263344e44e657f38cde6d802c1ef235eb8c5153b52cc61f76412fc7fcc3",
       "source": "seamless-api/.claude/rules/test-suite.md"
     },
     {
@@ -761,12 +761,12 @@
         "bet-aggregator/src/player_wallet_enum.rs",
         "bet-aggregator/src/main.rs"
       ],
-      "sha256": "820e5e405ad46abaa72008dc7bedf96be0acd1643bec00e43b3c97e33d45a615",
+      "sha256": "e45c3e98f1f794127d5ca7133a3933879b5706142e05e1c1028484c5fc3c84ae",
       "source": "bet-aggregator/.claude/rules/redis-model.md"
     },
     {
       "scopes": [],
-      "sha256": "7d770aa26eb7a35ed2b16f61c66f4c98a10fd222f022d1fb5ef3f5806da79fef",
+      "sha256": "fd86a36f4dd84eabff092e6da41715ff87fc332a9754eea0b1da92daf82cf7a5",
       "source": "campaign-sub/.claude/rules/architecture.md"
     },
     {

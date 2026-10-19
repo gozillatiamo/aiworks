@@ -40,7 +40,8 @@
       "args": [
         "serve",
         "--mcp"
-      ]
+      ],
+      "alwaysLoad": true
     },
     "graphify_docs": {
       "type": "stdio",

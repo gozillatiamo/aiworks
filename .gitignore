@@ -124,6 +124,8 @@ workspace.config.local.yaml
 # <<< aiworks sync: obsidian
 /agent-ofb-cypress/
 
+/bet-commission-sub/
+
 # >>> aiworks cursor: plugin-skill links (generated — do not edit by hand)
 # Symlinks into ~/.claude/plugins — absolute, per-machine paths, so committing one
 # gives every teammate a dangling skill dir. Cursor still READS an ignored skill
@@ -131,6 +133,8 @@ workspace.config.local.yaml
 /.claude/skills/cavecrew
 /.claude/skills/caveman-compress
 /.claude/skills/caveman-stats
+/.claude/skills/megacave
+/.claude/skills/ultracave
 /.claude/skills/caveman-commit
 /.claude/skills/caveman-discover
 /.claude/skills/caveman-evidence-review
@@ -156,4 +160,3 @@ workspace.config.local.yaml
 /.claude/skills/ponytail-help
 /.claude/skills/ponytail-review
 # <<< aiworks cursor: plugin-skill links
-/bet-commission-sub/
