@@ -1,6 +1,5 @@
 {
   "0": "Voice Interaction System",
-  "1": "tracker/lib.sh",
   "3": "guards-selftest.sh",
   "4": "Health Diagnostics",
   "5": "Ticket Management System",
@@ -402,7 +401,6 @@
   "423": "Superset worktrees — setup, the setup lock, and the readiness check",
   "424": "agents-selftest.sh",
   "426": "Cursor agents run on `auto` and fall back by tier on a usage-limit block",
-  "428": "Retro — a four-repo ticket that took seven dev-cycle invocations",
   "429": "find-ticket-comment.sh",
   "430": "A fresh worktree knows its repos before sync, and its session knows when setup is running",
   "431": "Configured MCP servers connect on session start; n8n is on demand",

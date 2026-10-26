@@ -130,7 +130,7 @@
       "scopes": [
         "agent-db/changelog/**"
       ],
-      "sha256": "43e8b921249af1fe33dd0000ee9ab0c51ece06c11c6025ccaf07f5016440c8ec",
+      "sha256": "e5d62b7c6f2b6d959eaea730b1c23fbd02fd983e17de41b8e55ffe030e1e86d8",
       "source": "agent-db/.claude/rules/changelogs.md"
     },
     {
