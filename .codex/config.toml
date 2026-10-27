@@ -8,6 +8,9 @@ hooks = true
 enabled = true
 max_concurrent_threads_per_session = 8
 
+[shell_environment_policy.set]
+BUILDX_BAKE_ENTITLEMENTS_FS = "0"
+
 [tui]
 status_line = [
   "model-with-reasoning",

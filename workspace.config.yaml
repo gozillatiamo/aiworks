@@ -38,7 +38,7 @@ tracker:
 
 branch_model:
   feature_base: develop
-  fix_base:     main
+  fix_base: develop 
 
 quality_gate:
   provider: none
