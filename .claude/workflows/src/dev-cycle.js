@@ -146,7 +146,7 @@ const STATUS = {
 const REPOS = {
   'bet-commission-sub': {
     path: 'bet-commission-sub', kind: 'service',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'unit tests + integration tests passed successfully',
@@ -165,7 +165,7 @@ const REPOS = {
   },
   'turnover-commission-batch': {
     path: 'turnover-commission-batch', kind: 'backend',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'unit tests + integration tests passed successfully',
@@ -174,7 +174,7 @@ const REPOS = {
   },
   'agent-db': {
     path: 'agent-db', kind: 'migration',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'migrate passed successfully and rollback able',
@@ -183,7 +183,7 @@ const REPOS = {
   },
   'paotung-template': {
     path: 'paotung-template', kind: 'web-app',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'tests via stroybook and lint passed successfully',
@@ -192,7 +192,7 @@ const REPOS = {
   },
   'customization-widget': {
     path: 'customization-widget', kind: 'package',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'tests via stroybook and lint passed successfully',
@@ -201,7 +201,7 @@ const REPOS = {
   },
   'front-end': {
     path: 'front-end', kind: 'web-app',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'tests via stroybook and lint passed successfully',
@@ -210,7 +210,7 @@ const REPOS = {
   },
   'agent-webservice': {
     path: 'agent-webservice', kind: 'backend',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'unit tests + integration tests passed successfully',
@@ -229,7 +229,7 @@ const REPOS = {
   },
   'backoffice': {
     path: 'backoffice', kind: 'web-app',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'tests via stroybook and lint passed successfully',
@@ -247,7 +247,7 @@ const REPOS = {
   },
   'mock-agency-api': {
     path: 'mock-agency-api', kind: 'mock',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: false, perf: false,
     green: 'The service is running with healthy',
@@ -256,7 +256,7 @@ const REPOS = {
   },
   'commission-batch': {
     path: 'commission-batch', kind: 'backend',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'unit tests + integration tests passed successfully',
@@ -265,7 +265,7 @@ const REPOS = {
   },
   'seamless-api': {
     path: 'seamless-api', kind: 'web-app',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'run and tests passed successfully',
@@ -283,7 +283,7 @@ const REPOS = {
   },
   'cashback-batch': {
     path: 'cashback-batch', kind: 'backend',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'unit tests + integration tests passed successfully',
@@ -292,7 +292,7 @@ const REPOS = {
   },
   'crypto-watcher': {
     path: 'crypto-watcher', kind: 'backend',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'unit tests + integration tests passed successfully',
@@ -301,7 +301,7 @@ const REPOS = {
   },
   'bet-aggregator': {
     path: 'bet-aggregator', kind: 'backend',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'unit tests + integration tests passed successfully',
@@ -310,7 +310,7 @@ const REPOS = {
   },
   'campaign-sub': {
     path: 'campaign-sub', kind: 'backend',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'unit tests + integration tests passed successfully',
@@ -319,7 +319,7 @@ const REPOS = {
   },
   'live-sub': {
     path: 'live-sub', kind: 'backend',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'unit tests + integration tests passed successfully',
@@ -338,7 +338,7 @@ const REPOS = {
   },
   'lotto-service': {
     path: 'lotto-service', kind: 'backend',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: 'unit tests + integration tests passed successfully',
@@ -347,7 +347,7 @@ const REPOS = {
   },
   'dev-script': {
     path: 'dev-script', kind: 'script',
-    base: { feature: 'develop', fix: 'main' },
+    base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: '<unit + integration tests>',
