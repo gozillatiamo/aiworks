@@ -404,7 +404,7 @@
         "agent-webservice/src/routes/external_game_route/amb_common_flow_route.rs",
         "agent-webservice/src/services/seamless_middleware_service.rs"
       ],
-      "sha256": "f418c60328c85f7a6a1ac64e876bb287e3bb87a5f37c414e5cd46f2d46734e52",
+      "sha256": "03fd9664d75aadd4b6be6f88e02f30416b7d5c0ccc02c40508081221abad9976",
       "source": "agent-webservice/.claude/rules/tracing_logging/aggregator_proxy_otel.md"
     },
     {
@@ -435,7 +435,7 @@
         "agent-webservice/src/sse/**",
         "agent-webservice/src/logger.rs"
       ],
-      "sha256": "76467d3b113e1b83de86c745e30370a434d358a14430fa941d69dc85f18d66f9",
+      "sha256": "65cd6d57a5b86015937912756e01a47984e862e68ba4dd64e44a6b182ec2b457",
       "source": "agent-webservice/.claude/rules/tracing_logging/instrumentation.md"
     },
     {
@@ -550,7 +550,7 @@
       "scopes": [
         "ofb-backoffice-cypress/cypress/**"
       ],
-      "sha256": "01858297ae754ed33e874335bdd1cf2c6a8f0102b1b445a68dab9fbe88ca3940",
+      "sha256": "f43cf815add0c1e3eb9168f01867f470ebbf5802624f6b763bf5c70a5577c24b",
       "source": "ofb-backoffice-cypress/.claude/rules/environments-and-auth.md"
     },
     {
@@ -630,7 +630,7 @@
       "scopes": [
         "seamless-api/app/**"
       ],
-      "sha256": "11566263344e44e657f38cde6d802c1ef235eb8c5153b52cc61f76412fc7fcc3",
+      "sha256": "45ad554d57c2d729f3608a702f57b4049affaad7640a1fb335b4efa2e02539c2",
       "source": "seamless-api/.claude/rules/test-suite.md"
     },
     {
