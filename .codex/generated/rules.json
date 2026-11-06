@@ -515,7 +515,7 @@
       "scopes": [
         "ofb-backoffice-cypress/api/**"
       ],
-      "sha256": "aa6afcbb79c5d0da4cde44d6a83c9ae3926343f8bea7fa564d95d2dee6556b17",
+      "sha256": "a51a220a6e931d254e6dc726b53f0a8b79b2d6695ce7be3cf99033861d0394ca",
       "source": "ofb-backoffice-cypress/.claude/rules/code_standards/api_newman.md"
     },
     {
@@ -630,7 +630,7 @@
       "scopes": [
         "seamless-api/app/**"
       ],
-      "sha256": "45ad554d57c2d729f3608a702f57b4049affaad7640a1fb335b4efa2e02539c2",
+      "sha256": "d40d6b0078eaced91629a1a17ad8b403aec04b828e5d2da6f0d4f67023424183",
       "source": "seamless-api/.claude/rules/test-suite.md"
     },
     {
