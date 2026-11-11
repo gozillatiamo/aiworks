@@ -402,9 +402,11 @@
         "agent-webservice/src/logger.rs",
         "agent-webservice/src/routes/external_game_route.rs",
         "agent-webservice/src/routes/external_game_route/amb_common_flow_route.rs",
-        "agent-webservice/src/services/seamless_middleware_service.rs"
+        "agent-webservice/src/services/seamless_middleware_service.rs",
+        "agent-webservice/src/middlewares/aggregator_delivery_delay.rs",
+        "agent-webservice/src/utils/aggregator_delay.rs"
       ],
-      "sha256": "03fd9664d75aadd4b6be6f88e02f30416b7d5c0ccc02c40508081221abad9976",
+      "sha256": "4986ba698ca693d5332cb321984614af0e128c9159dc4a7712be37338a43745d",
       "source": "agent-webservice/.claude/rules/tracing_logging/aggregator_proxy_otel.md"
     },
     {
@@ -630,7 +632,7 @@
       "scopes": [
         "seamless-api/app/**"
       ],
-      "sha256": "d40d6b0078eaced91629a1a17ad8b403aec04b828e5d2da6f0d4f67023424183",
+      "sha256": "660b313f4cd7f191f579781c612683fa4cee96bf6ecccd0de4a313c82abf74cf",
       "source": "seamless-api/.claude/rules/test-suite.md"
     },
     {
