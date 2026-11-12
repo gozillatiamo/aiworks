@@ -74,7 +74,7 @@
 .claude/_guardian-backup/
 
 # ── runtime state ──────────────────────────────────────────────────────────────
-.superset/
+.paradev/
 .aiworks/
 graphify-out/
 .codegraph/
