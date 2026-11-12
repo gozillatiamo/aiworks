@@ -102,21 +102,6 @@
             "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/hook_shim.sh\" PostToolUse preserve IiRDTEFVREVfUFJPSkVDVF9ESVIiLy5jbGF1ZGUvaG9va3MvZGV2LXdyYXBwZXIvcG9zdHRvb2wtYWdlbnQtcmVsYXkuc2g=",
             "timeout": 10,
             "type": "command"
-          },
-          {
-            "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/hook_shim.sh\" PostToolUse preserve IiRDTEFVREVfUFJPSkVDVF9ESVIiLy5jbGF1ZGUvaG9va3MvZGV2LXdyYXBwZXIvcG9zdHRvb2wtY29udGV4dC1idWRnZXQuc2g=",
-            "timeout": 10,
-            "type": "command"
-          },
-          {
-            "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/hook_shim.sh\" PostToolUse preserve IiRDTEFVREVfUFJPSkVDVF9ESVIiLy5jbGF1ZGUvaG9va3MvZGV2LXdyYXBwZXIvY29udGV4dC1oYW5kb2ZmLnNo",
-            "timeout": 10,
-            "type": "command"
-          },
-          {
-            "command": "\"$(git rev-parse --show-toplevel)/.codex/hooks/hook_shim.sh\" PostToolUse preserve IiRDTEFVREVfUFJPSkVDVF9ESVIiLy5jbGF1ZGUvaG9va3MvZGV2LXdyYXBwZXIvcG9zdHRvb2wtYWdlbnQtcmVsYXkuc2g=",
-            "timeout": 10,
-            "type": "command"
           }
         ],
         "matcher": "*"
