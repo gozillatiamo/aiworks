@@ -17,6 +17,7 @@ existing one does not reference a hook script.
 
 | Step | What | Switch |
 |---|---|---|
+| Pre | `direnv allow` — trust the committed `.envrc` in this checkout (best-effort; skipped without `direnv`) | — |
 | 0 | Select the shared Agent harnesses (main workspace only; a worktree reuses the selection) | `--harnesses`, `--reconfigure-harnesses` |
 | 1 | Symlink the personal git-ignored config from the root workspace (`workspace.config.local.yaml`, `.claude/settings.local.json`) | `PARADEV_LOCAL=symlink\|skip` |
 | 2 | Provision the adapter credentials (`scripts/{tracker,notify,vcs}/.env`) from the root workspace — before tooling and sync, so any adapter call during onboarding has them | `PARADEV_ENV_FILES=symlink\|copy\|skip` |

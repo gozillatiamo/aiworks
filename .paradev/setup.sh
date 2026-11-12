@@ -9,6 +9,8 @@
 # -v/--verbose for the full step-by-step log when debugging. The first main-workspace run opens a
 # Harness multi-select when `harnesses` is absent/empty; worktrees never prompt.
 #
+# Pre. Runs `direnv allow` FIRST so the committed .envrc is trusted in this checkout (a fresh
+#    worktree is a new path direnv has never allowed). Best-effort — skipped without direnv.
 # 0. Selects the shared supported Agent Harnesses in the main workspace. The optional local
 #    active subset later controls CLI install/auth, plugins, and native status lines. A linked
 #    worktree reuses the main workspace and machine login state.
@@ -103,6 +105,16 @@ if [[ -n "$root_ws" && -d "$root_ws" && "$(cd "$root_ws" && pwd)" != "$PWD" ]]; 
   has_root=1
 else
   log "No separate root workspace — skipping the root state copy (this is the root/main worktree, or a standalone checkout). Set SUPERSET_ROOT_PATH=<path> to copy from a specific checkout."
+fi
+
+# ── Pre. Trust the committed .envrc FIRST — a fresh worktree is a new path, so direnv blocks its
+# .envrc until allowed and the shell never loads the workspace-root .env. Best-effort: no direnv
+# (or a failed allow) only warns, since the README documents the no-direnv path.
+if command -v direnv >/dev/null 2>&1 && [[ -f .envrc ]]; then
+  if direnv allow >/dev/null 2>&1; then log "direnv: .envrc allowed."
+  else warn "direnv allow failed — run it yourself in $PWD."; fi
+else
+  log "direnv: not installed or no .envrc — skipping direnv allow."
 fi
 
 # ── 0. Shared supported Agent Harness selection ───────────────────────────────
