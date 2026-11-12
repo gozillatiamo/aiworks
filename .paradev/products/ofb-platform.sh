@@ -3,7 +3,7 @@
 # Product definition: ofb-platform (the default product).
 #
 # A product file declares the repos per tier and the lifecycle hooks the
-# orchestrators call (helpers come from .superset/lib.sh):
+# orchestrators call (helpers come from .paradev/lib.sh):
 #
 #   run_databases / run_backends / run_frontends      — called by run.sh, in order
 #   run_thirdparty_setup / wait_backends_ready / seed_data
@@ -12,8 +12,8 @@
 #   down_thirdparty_setup                             — called by teardown.sh, optional
 #   down_frontends / down_backends / down_databases   — called by teardown.sh, in order
 #
-# To add a product variant: copy this file to .superset/products/<id>.sh and
-# adjust — then `.superset/run.sh <id>` / `.superset/teardown.sh <id>`.
+# To add a product variant: copy this file to .paradev/products/<id>.sh and
+# adjust — then `.paradev/run.sh <id>` / `.paradev/teardown.sh <id>`.
 #
 
 DB_REPOS=(agent-db)
@@ -25,15 +25,15 @@ BACKEND_REPOS=(agent-webservice)
 # forces the machine into swap. The default therefore runs ONE player site + the
 # backoffice. Pick which with PRODUCT_SITE (default: paotung):
 #
-#   PRODUCT_SITE=paotung   .superset/run.sh   → paotung-template + backoffice   (default)
-#   PRODUCT_SITE=ohanabet  .superset/run.sh   → front-end        + backoffice
-#   PRODUCT_SITE=all       .superset/run.sh   → paotung-template + front-end + backoffice  (old behaviour)
+#   PRODUCT_SITE=paotung   .paradev/run.sh   → paotung-template + backoffice   (default)
+#   PRODUCT_SITE=ohanabet  .paradev/run.sh   → front-end        + backoffice
+#   PRODUCT_SITE=all       .paradev/run.sh   → paotung-template + front-end + backoffice  (old behaviour)
 #
 # Or the friendlier spelling — `aiworks run --site <paotung|ohanabet|all>` sets
 # PRODUCT_SITE for you (run.sh -s/--site).
 #
 # Or set OFB_FRONTENDS to a custom space-separated list to override entirely, e.g.
-#   OFB_FRONTENDS="paotung-template"  .superset/run.sh   → player site only, no backoffice
+#   OFB_FRONTENDS="paotung-template"  .paradev/run.sh   → player site only, no backoffice
 if [[ -n "${OFB_FRONTENDS:-}" ]]; then
   read -r -a FRONTEND_REPOS <<< "$OFB_FRONTENDS"
 else
