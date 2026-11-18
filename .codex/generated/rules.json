@@ -241,6 +241,43 @@
     },
     {
       "scopes": [
+        "venus-design-system/src/**/*.{ts,tsx}"
+      ],
+      "sha256": "cfec74c02c19547887cb3236817050206f9f6ac27786a578b25cb2211f8e005e",
+      "source": "venus-design-system/.claude/rules/architecture.md"
+    },
+    {
+      "scopes": [
+        "venus-design-system/src/**"
+      ],
+      "sha256": "0006b57e4f66595e60add849b6ea12c88d8006cba07899044954e3df8e3203f2",
+      "source": "venus-design-system/.claude/rules/coding_standards/standards.md"
+    },
+    {
+      "scopes": [
+        "venus-design-system/**/*.test.*",
+        "venus-design-system/**/*.spec.*",
+        "venus-design-system/**/*.stories.*"
+      ],
+      "sha256": "1cd9cac34ffa57e4e516b8cc623bd1b30bb021127e09949447df4435bc223623",
+      "source": "venus-design-system/.claude/rules/coding_standards/tests.md"
+    },
+    {
+      "scopes": [
+        "venus-design-system/src/**/*.tsx"
+      ],
+      "sha256": "9e69cd98e0dd6197f728cce07a22ff1e4e5efd456addb3375b3f97ac2ad0e99c",
+      "source": "venus-design-system/.claude/rules/data-cy-i18n.md"
+    },
+    {
+      "scopes": [
+        "venus-design-system/**/*.stories.tsx"
+      ],
+      "sha256": "b56ec7abf7a2094149027276710c5fb301a73b955a2526243c18db4078a1dc4d",
+      "source": "venus-design-system/.claude/rules/storybook.md"
+    },
+    {
+      "scopes": [
         "front-end/src/services/**",
         "front-end/src/utils/api.ts",
         "front-end/src/utils/apiSSR.ts"
@@ -552,7 +589,7 @@
       "scopes": [
         "ofb-backoffice-cypress/cypress/**"
       ],
-      "sha256": "f43cf815add0c1e3eb9168f01867f470ebbf5802624f6b763bf5c70a5577c24b",
+      "sha256": "6cd14c5d01e0f62572388e6eabcff045527d7c5794bc0e36552cb27b43b203e6",
       "source": "ofb-backoffice-cypress/.claude/rules/environments-and-auth.md"
     },
     {

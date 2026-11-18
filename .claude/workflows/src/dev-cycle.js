@@ -199,6 +199,15 @@ const REPOS = {
     guardianFocus: 'secrets, data-protection',
     distribute: null,
   },
+  'venus-design-system': {
+    path: 'venus-design-system', kind: 'package',
+    base: { feature: 'develop', fix: 'develop' },
+    plan: 'development-planner', build: 'developer', review: 'code-reviewer',
+    guard: true, perf: true,
+    green: 'tests via stroybook and lint passed successfully',
+    guardianFocus: 'secrets, data-protection',
+    distribute: null,
+  },
   'front-end': {
     path: 'front-end', kind: 'web-app',
     base: { feature: 'develop', fix: 'develop' },

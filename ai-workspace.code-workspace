@@ -29,6 +29,10 @@
       "path": "customization-widget"
     },
     {
+      "name": "venus-design-system",
+      "path": "venus-design-system"
+    },
+    {
       "name": "front-end",
       "path": "front-end"
     },

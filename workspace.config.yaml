@@ -221,6 +221,13 @@ products:
         green: "tests via stroybook and lint passed successfully"
         guardian_focus: "secrets, data-protection"
 
+      - url: git@gitlab.com:bluepicode/ofb/venus-design-system.git
+        kind: package
+        desc: the package library for backoffice to use for agent to customize PAOTANG design tokens and React components for the new PAOTUNG experience.
+        lang: next.js
+        green: "tests via stroybook and lint passed successfully"
+        guardian_focus: "secrets, data-protection"
+
       - url: git@gitlab.com:bluepicode/ofb/front-end.git
         kind: web-app
         desc: The web app for player users, it's one of the player site theme(OHANABET) concept in platform.
