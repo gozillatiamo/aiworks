@@ -18,6 +18,14 @@ notify:
   channel: "#dev-oneforbet"
   dm_on_incomplete: "U081LPQ4REH"
 
+night_watch:
+  channel: "#alert-ofb-night-watch"
+  interval_minutes: 60
+  active_hours: "00:00-23:59"
+  playbook: "docs/night-watch/playbook.md"
+  mention: ["U081LPQ4REH"]
+  tick_timeout_minutes: 20
+
 observability:
   enabled: true
   provider: signoz

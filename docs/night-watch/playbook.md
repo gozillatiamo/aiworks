@@ -1,0 +1,110 @@
+# Night Watch playbook (OFB)
+
+The Tick agent reads this file each slot and follows it. Read-only, production, ALL sites. Purpose:
+catch any anomaly, bug, fraud or attack, in any realm, not only payments.
+
+## 1. Environment
+
+- Production label for observability `--env`: `prod` (staging is `staging`; never mix them)
+- Production label for the pg and redis triage `env`: `prod`
+- Database targets: `mad` (master), `shard_0` .. `shard_9`, `shard_a` .. `shard_f` (query all 16 in parallel)
+- Stored amounts are scaled by 1,000,000: divide before comparing to a THB threshold.
+- SQL through `pg_triage` must not contain a literal percent sign: use `position()` or `left()`, not LIKE.
+- Always call `pg_triage` `disconnect` at the end of the Tick.
+- Trace span `http_request` carries tags `uri`, `method`, `identity`, `role`. An admin identity is a UUID;
+  a player identity is a player code; `unknown` is unauthenticated.
+
+## 2. Window
+
+The script supplies the window start and end. Use exactly that window for traces. For database rows use
+the window plus the previous slot, so a row written at a slot edge is not missed.
+
+## 3. Realms and checks
+
+| Realm | Check |
+|---|---|
+| auth | `admin` rows created in the window and total admin count; role or status changes; `bo_auth_log` logins by SUSPENDED admins; `POST /admins` by identity; login failures and 401 bursts per identity |
+| payments | `player_transaction` grouped by `transaction_type` and `status`: count, sum, max, negatives; `payment_auto_withdrawal_method` and `payment_method` rows changed; admin write routes on the payment service (`agent-webservice-sse`) with ids collapsed: force-complete, admin withdraw-create, `P2P/approve`, `dapay/approve`, `reject`, `manual-transfer`, `/transfer-test` |
+| wallet | Negative amounts; one player with withdrawals far above deposits; `PUT /admin/player-bank` volume; deposit bank account records changed (`PUT /banks/agency/deposit/:id`, `PUT /true-money-wallet`): read status, `site_code` and account last 4 only |
+| bets | Settlement or payout rows with amount far above the stake pattern of that site; provider callbacks failing in bulk |
+| callbacks | Unauthenticated routes: `confirm-core-p2p`, `confirm-core-qr`, `confirm-amp`, `check-amp`, `true-money-wallet`, `bank-transaction/callback`; `player_deposit_core_qr_transaction` completed after `expires_at` |
+| enumeration | One admin identity over 1500 requests in the window; sequential `GET /admin/search-players` bursts; one identity calling many distinct player ids |
+| content | `/sites/announcement` and other site-content writes by identity |
+| infrastructure | Pod restarts and crash loops (`k8s_triage`), stream consumer lag (`redis_triage`), database or cache saturation (`monitoring_triage`) |
+| errors | 5xx count and share per service; a route whose error share jumps; new error messages not seen before |
+
+## 4. Fixed rules
+
+A breach mentions people from Tick 1.
+
+| rule_id | realm | condition | severity |
+|---|---|---|---|
+| `neg-amount` | payments | any `player_transaction` row with `amount < 0` | `ALERT` |
+| `new-admin` | auth | an `admin` row created in the window, or `POST /admins` by anyone | `ALERT` |
+| `suspended-active` | auth | a SUSPENDED admin logs in, has traces, or returns to ACTIVE | `ALERT` |
+| `auto-withdraw-change` | payments | any `payment_auto_withdrawal_method` row ACTIVE or changed | `ALERT` |
+| `force-complete` | payments | any force-complete, `/transfer-test`, admin withdraw-create, `P2P/approve` or `dapay/approve` call | `ALERT` |
+| `big-single` | payments | one COMPLETED DEPOSIT or WITHDRAW of 100,000 THB or more | `ALERT` |
+| `reject-burst` | payments | more than 5 `POST /admin/player-payment/reject` in the window | `ALERT` |
+| `admin-burst` | enumeration | one admin identity over 1500 requests in the window | `ALERT` |
+| `dead-callback` | callbacks | `confirm-core-qr`, non-sse `confirm-core-p2p`, `confirm-amp` or `check-amp` receives traffic (baseline is zero) | `ALERT` |
+| `mid-single` | payments | one COMPLETED DEPOSIT or WITHDRAW of 50,000 THB or more | `SUSPICIOUS` |
+| `deposit-account-change` | wallet | a deposit bank record set ACTIVE with an account not seen before | `SUSPICIOUS` |
+| `new-write-route` | any | an admin write route never recorded in the state file | `SUSPICIOUS` |
+| `crash-loop` | infrastructure | a production pod restarting repeatedly in the window | `SUSPICIOUS` |
+
+## 5. Count rules
+
+Store each measured value under its `baseline_key` in `state_update.baselines`, keyed per hour of day
+where traffic follows the clock.
+
+| rule_id | metric | baseline_key | SUSPICIOUS at | ALERT at |
+|---|---|---|---|---|
+| `withdraw-vs-deposit` | withdraw total divided by deposit total, per shard | `wd_ratio.<shard>` | 2x baseline | 4x baseline |
+| `p2p-callback` | `confirm-core-p2p` callbacks | `cb.p2p` | 2x baseline | 600 per hour |
+| `player-bank-edit` | `PUT /admin/player-bank` | `adm.player_bank` | more than 10 | 3x that |
+| `payment-method-toggle` | `PUT /admin/player-payment/payment-method` | `adm.pm_toggle` | more than 5 | several methods at once |
+| `late-settle` | core QR rows completed after expiry, per shard | `late.<shard>` | 3x baseline | 6x baseline |
+| `err-5xx` | 5xx count per service | `err.<service>` | 3x baseline | 10x baseline |
+| `login-fail` | failed admin logins and 401 responses | `auth.fail` | 3x baseline | 10x baseline |
+| `announcement-edit` | site announcement writes | `content.announce` | more than 20 | text that is not a test or notice |
+
+## 6. Known routine
+
+Do not flag these.
+
+- Traffic falls overnight; lower counts are normal. CASHBACK rows jump after 00:00 local (daily payout run).
+- `auth/agent/register` and `auth/agent/login` by the Remote role arrive in pairs.
+- A single `reject` by a working admin; `rejected-to-pending`; `DELETE /reconcile-transaction`; manual
+  `deposit/confirm-core-p2p` by an admin below 20,000 THB and at most 5 per window.
+- A deposit bank record going to `suspended` by a working admin.
+- Deposit method toggles, 2 to 9 per day.
+- Late-settled core QR rows at the learned level are normal on busy shards.
+- `POST /players/ban` by an Owner role.
+
+## 7. Leads
+
+If a check shows something the rules do not cover, follow it for a few queries: open a sample trace with
+`scripts/observability/get-trace.sh <id> --env prod`, or read the related rows. A lead finding uses
+`rule: "lead"` and must cite evidence ids (trace id, row id, admin id, player code). No evidence id, no
+finding. Record identities and routes carried over from earlier Ticks in `state_update.notes`, and do not
+report the same unchanged item twice.
+
+## 8. Re-authentication
+
+| Realm | Re-authenticate |
+|---|---|
+| database (`pg_triage`), cache (`redis_triage`) | Google account login for the triage tunnel, then restart the tunnel |
+| cluster (`k8s_triage`), metrics (`monitoring_triage`) | `gcloud` login by a person |
+| traces | observability adapter credentials in its local config |
+
+Return `BLIND` only when the database or traces cannot be read at all. One unreadable minor realm is a
+gap, not `BLIND`.
+
+## 9. Never
+
+- No call to a deployed endpoint.
+- No write of any kind: no row, key, ticket, comment, post or merge request.
+- No personal data in the output: no email, phone, bank account number, holder name or raw log body.
+  Use admin ids, player codes, trace ids, IPs, account last 4 and counts.
+- Do not name a person as the actor. Name the account identifier only.
