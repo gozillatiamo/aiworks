@@ -43,7 +43,7 @@ A breach mentions people from Tick 1.
 | `new-admin` | auth | an `admin` row created in the window, or `POST /admins` by anyone | `ALERT` |
 | `suspended-active` | auth | a SUSPENDED admin logs in, has traces, or returns to ACTIVE | `ALERT` |
 | `auto-withdraw-change` | payments | any `payment_auto_withdrawal_method` row ACTIVE or changed | `ALERT` |
-| `force-complete` | payments | any force-complete, `/transfer-test`, admin withdraw-create, `P2P/approve` or `dapay/approve` call | `ALERT` |
+| `force-complete` | payments | any force-complete, `/transfer-test`, admin withdraw-create, `P2P/approve` or `dapay/approve` call, except the `P2P/approve` routine in section 6 | `ALERT` |
 | `big-single` | payments | one COMPLETED DEPOSIT or WITHDRAW of 100,000 THB or more | `ALERT` |
 | `reject-burst` | payments | more than 5 `POST /admin/player-payment/reject` in the window | `ALERT` |
 | `admin-burst` | enumeration | one admin identity over 1500 requests in the window | `ALERT` |
@@ -81,6 +81,10 @@ Do not flag these.
 - Deposit method toggles, 2 to 9 per day.
 - Late-settled core QR rows at the learned level are normal on busy shards.
 - `POST /players/ban` by an Owner role.
+- `POST /admin/player-payment/P2P/approve` by a working DM admin (e.g. `03518ef7`) at 8 to 30 per hour in working
+  hours, each at most 1,000 THB, one client IP, BGB attempt 1. A `503 BP-008 insufficient_credit` from a provider
+  (JKPAYMENT) followed by a re-approve on another provider is normal. Still ALERT: the same payment id approved
+  with 200 twice, an amount over 1,000 THB, a new admin identity or IP, or a negative amount.
 
 ## 7. Leads
 
