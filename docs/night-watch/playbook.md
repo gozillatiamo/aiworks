@@ -105,6 +105,14 @@ report the same unchanged item twice.
 Return `BLIND` only when the database or traces cannot be read at all. One unreadable minor realm is a
 gap, not `BLIND`.
 
+## 8a. Who and where
+
+Every finding names, whenever it applies and the data shows it: the player code, the `site_code`, and the
+actor account (admin id or agent name, the account identifier only). Take them from the evidence rows or
+trace tags (`identity`, `role`); join `player_transaction`, `admin` or the site tables when a row has only
+an internal id. Write `site_code`, player code and actor in the finding text, not only in the evidence
+list. If one cannot be found, write `unknown` for it; never guess.
+
 ## 9. Never
 
 - No call to a deployed endpoint.
