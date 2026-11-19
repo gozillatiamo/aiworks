@@ -85,6 +85,11 @@ Do not flag these.
   hours, each at most 1,000 THB, one client IP, BGB attempt 1. A `503 BP-008 insufficient_credit` from a provider
   (JKPAYMENT) followed by a re-approve on another provider is normal. Still ALERT: the same payment id approved
   with 200 twice, an amount over 1,000 THB, a new admin identity or IP, or a negative amount.
+- OG team scraping on site `OGSP8` ("OGScraping", bulk players `OGSP800000002`..`OGSP800000032`, PGSOFT2
+  EurekaLegends, about 32 bets/s): a known sampling script. It drives high CPU on Cloud SQL `agent-prod-ass-2`
+  (`shard_2`), seen Oct 22/23, Nov 11/12 and Nov 19. Do not flag this CPU or this traffic alone. Still flag it
+  when the load reaches another service, another shard (not `shard_2`) or another database instance, or when
+  traffic comes from a site or players outside this set.
 
 ## 7. Leads
 
