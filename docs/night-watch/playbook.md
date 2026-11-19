@@ -43,7 +43,7 @@ A breach mentions people from Tick 1.
 | `new-admin` | auth | an `admin` row created in the window, or `POST /admins` by anyone | `ALERT` |
 | `suspended-active` | auth | a SUSPENDED admin logs in, has traces, or returns to ACTIVE | `ALERT` |
 | `auto-withdraw-change` | payments | any `payment_auto_withdrawal_method` row ACTIVE or changed | `ALERT` |
-| `force-complete` | payments | any force-complete, `/transfer-test`, admin withdraw-create, `P2P/approve` or `dapay/approve` call, except the `P2P/approve` routine in section 6 | `ALERT` |
+| `force-complete` | payments | any force-complete, `/transfer-test`, admin withdraw-create, `P2P/approve` or `dapay/approve` call, except the `P2P/approve` routine in section 6 (cap 3,000 THB; per-key frequency still watched) | `ALERT` |
 | `big-single` | payments | one COMPLETED DEPOSIT or WITHDRAW of 100,000 THB or more | `ALERT` |
 | `reject-burst` | payments | more than 5 `POST /admin/player-payment/reject` in the window | `ALERT` |
 | `admin-burst` | enumeration | one admin identity over 1500 requests in the window | `ALERT` |
@@ -82,9 +82,13 @@ Do not flag these.
 - Late-settled core QR rows at the learned level are normal on busy shards.
 - `POST /players/ban` by an Owner role.
 - `POST /admin/player-payment/P2P/approve` by a working DM admin (e.g. `03518ef7`) at 8 to 30 per hour in working
-  hours, each at most 1,000 THB, one client IP, BGB attempt 1. A `503 BP-008 insufficient_credit` from a provider
+  hours, each at most 3,000 THB, one client IP, BGB attempt 1. A `503 BP-008 insufficient_credit` from a provider
   (JKPAYMENT) followed by a re-approve on another provider is normal. Still ALERT: the same payment id approved
-  with 200 twice, an amount over 1,000 THB, a new admin identity or IP, or a negative amount.
+  with 200 twice, an amount over 3,000 THB, a new admin identity or IP, or a negative amount.
+  Frequency watch: within the 3,000 THB cap, still flag an abnormal count per player code, per receiving bank
+  account, per client IP, per admin, or per agent/site (compare with the learned baseline in the same window: a
+  burst on one key, the same player or account approved repeatedly, or many small approvals summing past the
+  cap). Name the key and the count in the finding.
 - OG team scraping on site `OGSP8` ("OGScraping", bulk players `OGSP800000002`..`OGSP800000032`, PGSOFT2
   EurekaLegends, about 32 bets/s): a known sampling script. It drives high CPU on Cloud SQL `agent-prod-ass-2`
   (`shard_2`), seen Oct 22/23, Nov 11/12 and Nov 19. Do not flag this CPU or this traffic alone. Still flag it
