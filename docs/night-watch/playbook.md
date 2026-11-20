@@ -117,7 +117,8 @@ gap, not `BLIND`.
 ## 8a. Who and where
 
 Every finding names, whenever it applies and the data shows it: the player code, the `site_code`, and the
-actor account (admin id or agent name, the account identifier only). Take them from the evidence rows or
+actor account: the full admin id plus `username`, display name and e-mail from `admin` (for an agent: the
+same from the agent table). Take them from the evidence rows or
 trace tags (`identity`, `role`); join `player_transaction`, `admin` or the site tables when a row has only
 an internal id. Write `site_code`, player code and actor in the finding text, not only in the evidence
 list. If one cannot be found, write `unknown` for it; never guess.
@@ -126,6 +127,7 @@ list. If one cannot be found, write `unknown` for it; never guess.
 
 - No call to a deployed endpoint.
 - No write of any kind: no row, key, ticket, comment, post or merge request.
-- No personal data in the output: no email, phone, bank account number, holder name or raw log body.
-  Use admin ids, player codes, trace ids, IPs, account last 4 and counts.
-- Do not name a person as the actor. Name the account identifier only.
+- No player or end-customer personal data in the output: no email, phone, bank account number, holder name
+  or raw log body. Use player codes, trace ids, IPs, account last 4 and counts.
+- Internal staff are the exception: name an admin or agent actor by full id, username, display name and
+  e-mail (identity evidence with `role` admin or agent).
