@@ -378,8 +378,6 @@
   "419": "edit-ticket-comment.sh",
   "420": "get-ticket-attachments.sh",
   "424": "agents-selftest.sh",
-  "426": "Cursor agents run on `auto` and fall back by tier on a usage-limit block",
-  "431": "Configured MCP servers connect on session start; n8n is on demand",
   "435": "mcp/selftest.sh",
   "440": "README.md"
 }
