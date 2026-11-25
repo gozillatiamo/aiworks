@@ -43,7 +43,7 @@ A breach mentions people from Tick 1.
 | `new-admin` | auth | an `admin` row created in the window, or `POST /admins` by anyone | `ALERT` |
 | `suspended-active` | auth | a SUSPENDED admin logs in, has traces, or returns to ACTIVE | `ALERT` |
 | `auto-withdraw-change` | payments | any `payment_auto_withdrawal_method` row ACTIVE or changed | `ALERT` |
-| `force-complete` | payments | any force-complete, `/transfer-test`, admin withdraw-create, `P2P/approve` or `dapay/approve` call, except the `P2P/approve` routine in section 6 (cap 5,000 THB; per-key frequency and behaviour still watched) | `ALERT` |
+| `force-complete` | payments | any force-complete, `/transfer-test`, admin withdraw-create, `P2P/approve` or `dapay/approve` call, except the `P2P/approve` and `dapay/approve` routines in section 6 (cap 5,000 THB; per-key frequency and behaviour still watched) | `ALERT` |
 | `big-single` | payments | one COMPLETED DEPOSIT or WITHDRAW of 100,000 THB or more | `ALERT` |
 | `reject-burst` | payments | more than 5 `POST /admin/player-payment/reject` in the window | `ALERT` |
 | `admin-burst` | enumeration | one admin identity over 1500 requests in the window | `ALERT` |
@@ -96,6 +96,13 @@ Do not flag these.
   player-to-account pairing, on one key or copied across several players. Read the player's
   `player_transaction` rows around each approval to check. Name the key, the pattern and the count in the
   finding; record the pattern in `state_update.notes` so the next Tick can see it recur.
+- `POST /admin/player-payment/dapay/approve` by a working DM admin (`429f54f9`, `03518ef7`) while
+  `payment_auto_withdrawal_method` DAPAY is ACTIVE (set on 2026-11-24 by an operator, directly in the database):
+  a sanctioned withdrawal flow, each at most 5,000 THB. Count per hour has no fixed band yet: learn it per admin
+  in `state_update.baselines` (about 5 per hour in the first days). Everything the `P2P/approve` routine above
+  still raises applies here unchanged, to detect attack and fraud: the same payment id approved with 200 twice,
+  an amount over 5,000 THB, a new admin identity or IP, a negative amount, and the full Frequency watch and
+  Behaviour watch.
 - OG team scraping on site `OGSP8` ("OGScraping", bulk players `OGSP800000002`..`OGSP800000032`, PGSOFT2
   EurekaLegends, about 32 bets/s): a known sampling script. It drives high CPU on Cloud SQL `agent-prod-ass-2`
   (`shard_2`), seen Oct 22/23, Nov 11/12 and Nov 19. Do not flag this CPU or this traffic alone. Still flag it
