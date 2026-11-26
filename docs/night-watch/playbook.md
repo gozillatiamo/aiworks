@@ -137,6 +137,33 @@ trace tags (`identity`, `role`); join `player_transaction`, `admin` or the site 
 an internal id. Write `site_code`, player code and actor in the finding text, not only in the evidence
 list. If one cannot be found, write `unknown` for it; never guess.
 
+## 8b. Who completed a withdrawal
+
+A withdrawal missing from the `P2P/approve` / `dapay/approve` trace list is not an `unknown` approver, and
+not auto-withdraw by default. Before writing `unknown`, read the shard rows, then the payment service:
+
+1. `player_transaction` on the shard: `editing_by` holds the admin **name** (not the id) or `Auto`;
+   `action_user` holds `<name> (<admin id>)` when an approve route recorded it.
+2. `player_transaction_log` by `player_transaction_id`: `admin_id`, `admin_name`, `remark`. The row after
+   `สร้างรายการ` (`Auto`, nil id) is the actor who completed it. Join `admin` on mad for username, role, status.
+3. `player_withdraw_transaction`: `channel`, `payment_method_code`.
+4. `agent-webservice-sse` span `http_request` filtered by `--tag identity=<admin id>` and grouped
+   `--by uri` (this service fills `uri`, not `http.target` or `http.route`).
+5. Traces are lossy: a request can be logged with zero spans stored. When step 4 finds nothing, read the
+   service logs: `get-logs.sh --env prod --service agent-webservice-sse --body-contains <player_transaction_id>`
+   (the `=== Request body` line). Cite the log timestamp as evidence; never quote the body.
+
+Signatures:
+
+| Path | `editing_by` | `action_user` | `transferred_at` | channel / method |
+|---|---|---|---|---|
+| `POST /admin/player-payment/manual-transfer` | admin name | NULL | whole second, typed by the admin, seconds before `updated_at` | `BANK` / NULL |
+| `P2P/approve`, `dapay/approve` | `Auto` | `<name> (<admin id>)` | equals `updated_at` | `P2P` or `DAPAY` / provider code |
+
+Name the path and the admin in the finding. `manual-transfer` is the common bank path (`shard_5`: 324 of
+716 completed withdrawals over 2026-11-23..26) and has no cap in section 6: judge it by the player's play
+(real stakes and payouts before the withdrawal) and by the admin (working DM, known id).
+
 ## 9. Never
 
 - No call to a deployed endpoint.
