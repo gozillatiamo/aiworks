@@ -106,12 +106,17 @@ Do not flag these.
   player-to-account pairing, on one key or copied across several players. Read the player's
   `player_transaction` rows around each approval to check. Name the key, the pattern and the count in the
   finding; record the pattern in `state_update.notes` so the next Tick can see it recur.
-- `POST /admin/player-payment/dapay/approve` by a working DM admin (`429f54f9`, `03518ef7`) while
+- `POST /admin/player-payment/dapay/approve` by any working DM admin while
   `payment_auto_withdrawal_method` DAPAY is ACTIVE (set on 2026-11-24 by an operator, directly in the database):
-  a sanctioned withdrawal flow, each at most 5,000 THB. Count per hour has no fixed band yet: learn it per admin
-  in `state_update.baselines` (about 5 per hour in the first days). Everything the `P2P/approve` routine above
-  still raises applies here unchanged, to detect attack and fraud: the same payment id approved with 200 twice,
-  an amount over 5,000 THB, a new admin identity or IP, a negative amount, and the full Frequency watch and
+  a sanctioned withdrawal flow, each at most 5,000 THB. There is no approver allow-list (dropped on 2026-11-29,
+  Night Watch thread request): an ACTIVE DM admin approving DAPAY for the first time is routine. Do not flag
+  the identity and do not ask whether the admin is sanctioned; record the admin id in `state_update.notes`.
+  Only the allow-list is dropped, the IP check is not: a new IP still raises, a first-time approver's included.
+  Still ALERT on the actor when the identity is not a working DM admin: not ACTIVE, another role, or an `admin`
+  row created in the window (`new-admin`, `suspended-active`). Count per hour has no fixed band yet: learn it
+  per admin in `state_update.baselines` (about 5 per hour in the first days). Everything else the `P2P/approve`
+  routine above still raises applies here unchanged, to detect attack and fraud: the same payment id approved
+  with 200 twice, an amount over 5,000 THB, a new IP, a negative amount, and the full Frequency watch and
   Behaviour watch.
 - OG team scraping on site `OGSP8` ("OGScraping", bulk players `OGSP800000002`..`OGSP800000032`, PGSOFT2
   EurekaLegends, about 32 bets/s): a known sampling script. It drives high CPU on Cloud SQL `agent-prod-ass-2`
