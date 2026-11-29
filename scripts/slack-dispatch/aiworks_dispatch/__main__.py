@@ -16,6 +16,7 @@ from .dispatcher import ParadevLocalDispatcher
 from .logging_setup import setup_logging
 from .slack_app import build_app
 from .store import RedisStore
+from .supervisor import SocketSupervisor
 from .sweeper import start as start_sweeper
 
 log = logging.getLogger("aiworks_dispatch")
@@ -45,7 +46,8 @@ def main() -> int:
 
     dispatcher = ParadevLocalDispatcher(cfg)
     app = build_app(cfg, store, dispatcher)
-    handler = SocketModeHandler(app, cfg.slack_app_token)
+    # Not handler.start(): the SDK's reconnect can wedge for good (see supervisor.py).
+    supervisor = SocketSupervisor(lambda: SocketModeHandler(app, cfg.slack_app_token))
 
     # Reap dispatch worktrees past their TTL. A daemon thread, so a stuck sweep can never
     # hold up shutdown, and it only ever removes worktrees the GC has proven are idle.
@@ -54,7 +56,7 @@ def main() -> int:
     def _shutdown(signum, _frame):  # noqa: ANN001
         log.info("received signal %s — shutting down", signum)
         try:
-            handler.close()
+            supervisor.stop()
         finally:
             sys.exit(0)
 
@@ -62,7 +64,7 @@ def main() -> int:
     signal.signal(signal.SIGTERM, _shutdown)
 
     log.info("connecting to Slack (Socket Mode)…")
-    handler.start()  # blocks
+    supervisor.run()  # blocks
     return 0
 
 
