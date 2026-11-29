@@ -282,4 +282,5 @@ no arguments to see what it would collect.
 | `:lock: …couldn't download the file(s)` | Missing `files:read` scope. Add it (+ `users:read` for names), reinstall the app, restart. |
 | Attachment `skipped (unsupported type …)` in the agent's context | Not a bug — audio/video/binary aren't Read-able. Widen `_TEXT_EXT` in `attachments.py` only for text-like types. |
 | Context lines show raw ids (`U0…`) not names | Missing `users:read` scope (names degrade to ids by design). Add it, reinstall the app. |
+| Log repeats `on_error invoked (… BrokenPipeError …)` every ~10s | The SDK client wedged after a dropped socket (sleep, network change). The service rebuilds it by itself after 45s — look for `Socket Mode client rebuilt`. No restart needed. |
 | Code change not taking effect | Restart the service — the running process holds the old code (§3). |
