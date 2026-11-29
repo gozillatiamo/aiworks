@@ -645,6 +645,7 @@ night_watch:
   playbook: "docs/night-watch/playbook.md"   # workspace-owned rules; start from scripts/night-watch/playbook.template.md
   mention: []                      # chat member ids mentioned on SUSPICIOUS, ALERT and the first BLIND, e.g. ["U00000000000"]
   tick_timeout_minutes: 20         # a Tick still running after this is killed and reported as FAILED
+  allow_pii: ["ip_address"]        # PII categories posted IN FULL (detector names from scripts/lib/pii-patterns.txt); [] = reject all; jwt/auth_token refused
 
 
 # ── Voice (scripts/voice/) — spoken acknowledgements, milestones, dictation ────

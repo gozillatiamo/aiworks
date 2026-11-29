@@ -59,6 +59,15 @@ nobody (and an `ALERT` made only of count findings is not repeated). Fixed-rule 
 Tick 1. A Verdict containing personal data (email, bank-account-like numbers, ...) is rejected before
 posting and counts as FAILED; every post also goes through the adapter's PII gate.
 
+An IP address (IPv4 or IPv6) is evidence in an internal fraud watch, not personal data, and is posted in
+full. The categories that are let through are `night_watch.allow_pii`, a list of detector names from
+`scripts/lib/pii-patterns.txt`; the default is `["ip_address"]`, `[]` restores the strict check, and
+`jwt` and `auth_token` are refused even if listed (a bad list stops the Tick with exit 2). Both checks
+honour it: the Verdict check skips those categories, and the values of those categories found in a post's
+text are added to that post's `PII_SPARE`, so the adapter's gate leaves them alone too. As with every
+other key, a `night_watch:` block in `workspace.config.local.yaml` replaces the shared one whole, so
+a personal block without `allow_pii` gets the default.
+
 Internal staff are the one carve-out: an `identity` evidence item with `role` `admin` or `agent` is posted
 with its full id, `username`, `name` and `email`. Those values are passed to that one post as `PII_SPARE`
 (newline-separated exact values) so the PII gate leaves them alone; every other post, and every other value,
@@ -73,7 +82,7 @@ assumes the trace view lives at `<SIGNOZ_BASE_URL>/trace/<id>`.
 After a dig-down concludes that finding `n` of a Verdict is safe, `run.sh resolve <slot> <n> --note "<line>"`
 records a **Resolved case** in `agent_logs/night-watch/resolved.json` (atomic write, own short lock). It
 runs no Tick and needs no config. The note is one line, at most 200 characters, and must pass the same
-PII pattern list as a Verdict. An ALERT finding needs `--alert`. Resolving the same finding twice is a
+PII pattern list as a Verdict, skipping the same `allow_pii` categories. An ALERT finding needs `--alert`. Resolving the same finding twice is a
 no-op; `unresolve <id>` removes one.
 
 A later Tick drops a finding when ALL hold: same realm; same rule (`rule_id`, case-insensitive; a `lead`
