@@ -43,7 +43,7 @@ A breach mentions people from Tick 1.
 | `new-admin` | auth | an `admin` row created in the window, or `POST /admins` by anyone | `ALERT` |
 | `suspended-active` | auth | a SUSPENDED admin logs in, has traces, or returns to ACTIVE | `ALERT` |
 | `auto-withdraw-change` | payments | any `payment_auto_withdrawal_method` row ACTIVE or changed | `ALERT` |
-| `force-complete` | payments | any force-complete, `/transfer-test`, admin withdraw-create, `P2P/approve` or `dapay/approve` call, except the `P2P/approve` and `dapay/approve` routines in section 6 (cap 5,000 THB; per-key frequency and behaviour still watched) | `ALERT` |
+| `force-complete` | payments | any force-complete, `/transfer-test`, admin withdraw-create, `P2P/approve` or `dapay/approve` call, except the `P2P/approve` and `dapay/approve` routines in section 6 (cap: `P2P/approve` 10,000 THB, `dapay/approve` 5,000 THB; per-key frequency, behaviour and the high band still watched) | `ALERT` |
 | `big-single` | payments | one COMPLETED DEPOSIT or WITHDRAW of 100,000 THB or more | `ALERT` |
 | `reject-burst` | payments | more than 5 `POST /admin/player-payment/reject` in the window | `ALERT` |
 | `admin-burst` | enumeration | one admin identity over 1500 requests in the window | `ALERT` |
@@ -82,14 +82,24 @@ Do not flag these.
 - Late-settled core QR rows at the learned level are normal on busy shards.
 - `POST /players/ban` by an Owner role.
 - `POST /admin/player-payment/P2P/approve` by a working DM admin (e.g. `03518ef7`) at 8 to 30 per hour in working
-  hours, each at most 5,000 THB, one client IP, BGB attempt 1. A `503 BP-008 insufficient_credit` from a provider
-  (JKPAYMENT) followed by a re-approve on another provider is normal. Still ALERT: the same payment id approved
-  with 200 twice, an amount over 5,000 THB, a new admin identity or IP, or a negative amount.
-  Frequency watch: within the 5,000 THB cap, still flag an abnormal count per player code, per receiving bank
+  hours, each at most 10,000 THB (raised from 5,000 on 2026-11-29, Night Watch thread request), one client IP, BGB
+  attempt 1. A `503 BP-008 insufficient_credit` from a provider (JKPAYMENT) followed by a re-approve on another
+  provider is normal. Still ALERT: the same payment id approved with 200 twice, an amount over 10,000 THB, a new
+  admin identity or IP, or a negative amount. The cap is an amount limit only: it never excuses the actor, the
+  IP, the count or the pattern.
+  Frequency watch: within the cap, still flag an abnormal count per player code, per receiving bank
   account, per client IP, per admin, or per agent/site (compare with the learned baseline in the same window: a
   burst on one key, the same player or account approved repeatedly, or many small approvals summing past the
   cap). Name the key and the count in the finding.
-  Behaviour watch: within the 5,000 THB cap, still flag money in followed at once by money out, repeated: a
+  High-band watch (`P2P/approve` above 5,000 up to 10,000 THB): the amount alone is routine, but read the
+  player's `player_transaction` rows for every such approval and judge it as section 8b judges
+  `manual-transfer`: real stakes and payouts before the withdrawal, and a working DM with a known id. Flag it
+  when the withdrawal is not explained by play (deposit or credit in, little or no betting, then out), when
+  one player, receiving account, admin or IP takes several high-band approvals in the window, when amounts
+  cluster just under the cap (e.g. repeated 9,500 to 10,000), or when one withdrawal looks split into parts
+  that each stay under the cap. Learn the high-band count per admin and per site in
+  `state_update.baselines` (`p2p.high.<admin>`, `p2p.high.<site>`) and flag 2x that baseline.
+  Behaviour watch: within the cap, still flag money in followed at once by money out, repeated: a
   player whose balance rises (deposit, manual credit, bonus, transfer in) and who withdraws most of it within
   minutes with little or no betting between, more than once in the window or again across Ticks. Also flag a
   fixed pattern that repeats: the same amount or amount sequence, the same interval, or the same
