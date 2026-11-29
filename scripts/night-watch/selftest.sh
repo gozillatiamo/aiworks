@@ -22,7 +22,7 @@ hasnt() { if grep -qF -- "$2" <<<"$3"; then bad "$1" "unexpected '$2' in: $3"; e
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 NW="$T/scripts/night-watch"; mkdir -p "$NW" "$T/scripts/lib" "$T/scripts/notify" "$T/scripts/observability" "$T/docs/night-watch" "$T/fx"
 cp "$SRC/night_watch.py" "$SRC/prompt.md" "$SRC/verdict.schema.json" "$NW/"
-cp "$REPO/scripts/lib/pii-patterns.txt" "$T/scripts/lib/"
+cp "$REPO/scripts/lib/pii-patterns.txt" "$REPO/scripts/lib/pii_provenance.py" "$T/scripts/lib/"
 echo "playbook" > "$T/docs/night-watch/playbook.md"
 export FX="$T/fx" NIGHT_WATCH_CLAUDE="$T/claude" NIGHT_WATCH_ALERT_REPEAT_SEC=0 NIGHT_WATCH_PROD_ALLOWED=1
 unset NIGHT_WATCH_TIMEOUT_SEC
@@ -45,7 +45,7 @@ cat "$FX/claude.out"
 EOF
 chmod +x "$T/scripts/notify/send.sh" "$T/claude"
 
-cfg() { # hours
+cfg() { # hours [extra night_watch line]
   cat > "$T/workspace.config.yaml" <<EOF
 night_watch:
   channel: C1
@@ -53,6 +53,7 @@ night_watch:
   active_hours: "${1:-00:00-23:59}"
   mention: ["U1"]
   tick_timeout_minutes: 20
+${2:+  $2}
 EOF
 }
 reset() { rm -rf "$T/agent_logs" "$FX/n" "$FX/sends.log" "$FX/nots" "$T/scripts/observability/ui-url.sh"; : > "$FX/sends.log"; : > "$FX/spare.log"; }
@@ -242,6 +243,36 @@ reset; say '{"state":"OK","headline":"mail jane@example.com","findings":[],"gaps
 hasnt "pii: never posted" "jane@example.com" "$(sends)"
 has "pii: tick is FAILED" "pii-in-verdict" "$(sends)"
 
+# --- an IP address is evidence, not personal data (night_watch.allow_pii) ----------------------
+IPT='{"state":"ALERT","headline":"@H@","conclusion":"@C@","findings":[{"rule":"fixed","rule_id":"r1","severity":"ALERT","realm":"payments","title":"@T@","evidence":[{"kind":"log","id":"@I@","label":"@L@","target":"@G@"}]}],"gaps":[],"brief_en":"b"}'
+ipj() { # token value -> that Verdict with the value in one field (H C T I L G)
+  local j="${IPT//@$1@/$2}"; j="${j//@H@/h}"; j="${j//@C@/c}"; j="${j//@T@/t}"; j="${j//@I@/i1}"; j="${j//@L@/l}"; j="${j//@G@/g}"; echo "$j"
+}
+for tok in H:headline C:conclusion T:title I:id L:label G:target; do
+  for ip in 203.0.113.7 2001:db8::7; do
+    ck "IP1 validate: $ip accepted in $tok" None "$(v "$(ipj "${tok%%:*}" "$ip")")"
+  done
+done
+has "IP1 validate: allow set empty rejects IPv4" "pii-in-verdict (ip_address)" \
+  "$(py "print(n.validate(json.loads('''$(ipj T 203.0.113.7)'''), frozenset()))")"
+has "IP1 validate: an e-mail beside an IP is still rejected" "pii-in-verdict (email)" "$(v "$(ipj T 'from 203.0.113.7 by jane@example.com')")"
+has "IP1 validate: a bank account beside an IP is still rejected" "pii-in-verdict (bank_account)" \
+  "$(v "$(ipj T 'bank account 123456789 from 203.0.113.7')")"
+ck "IP1 validate: a widened set accepts that category" None \
+  "$(py "print(n.validate(json.loads('''$(ipj T 'mail jane@example.com')'''), frozenset({'email'})))")"
+
+cfg; ck "IP2 config: absent key allows ip_address only" "['ip_address']" "$(py "print(sorted(n.load_config()['allow_pii']))")"
+cfg "" 'allow_pii: []'; ck "IP2 config: [] allows nothing" "[]" "$(py "print(sorted(n.load_config()['allow_pii']))")"
+reset; say "$(ipj H 203.0.113.7)"; tick 2026-01-01T10:00:00 >/dev/null
+has "IP2 config: [] restores the strict gate" "pii-in-verdict (ip_address)" "$(sends)"
+cfg "" 'allow_pii: ["ip_address","email"]'; ck "IP2 config: a widened list is accepted" "['email', 'ip_address']" "$(py "print(sorted(n.load_config()['allow_pii']))")"
+reset; say "$OKV"
+cfg "" 'allow_pii: ["ip"]'; ck "IP2 config: an unknown category exits 2" 2 "$(tick 2026-01-01T10:00:00)"
+cfg "" 'allow_pii: ["jwt"]'; ck "IP2 config: jwt can never be allowed" 2 "$(tick 2026-01-01T10:00:00)"
+cfg "" 'allow_pii: ["auth_token"]'; ck "IP2 config: auth_token can never be allowed" 2 "$(tick 2026-01-01T10:00:00)"
+cfg "" 'allow_pii: ip_address'; ck "IP2 config: not a list exits 2" 2 "$(tick 2026-01-01T10:00:00)"
+cfg
+
 # --- evidence detail: labels, staff identity, id-only matching ---------------------------------
 evv() { # evidence-array-json -> an ALERT Verdict whose single finding carries it
   echo '{"state":"ALERT","headline":"h","findings":[{"rule":"fixed","rule_id":"r1","severity":"ALERT","realm":"payments","title":"t","evidence":'"$1"'}],"gaps":[],"brief_en":"b"}'
@@ -333,6 +364,23 @@ reset; say '{"state":"OK","headline":"h","findings":[],"gaps":[]}'; tick 2026-01
 ck "E19 post: parent and OK carry an empty spare list" "||" "$(tr '\n' '|' < "$FX/spare.log")"
 reset; say "$(evv "[$STAFF]")"; tick 2026-01-01T10:00:00 >/dev/null
 ck "E19 post: the ALERT repeat carries no spare" "" "$(sed -n 2p "$FX/spare.log")"
+AV='{"state":"ALERT","headline":"admin from 203.0.113.7","findings":[{"rule":"fixed","rule_id":"r1","severity":"ALERT","realm":"auth","title":"login from 2001:db8::7","evidence":[{"kind":"log","id":"x1","label":"client 203.0.113.7"},'"$STAFF"']}],"gaps":[],"brief_en":"b"}'
+reset; say "$AV"; tick 2026-01-01T10:00:00 >/dev/null
+ck "IP3 post: spare list is the staff values plus the IP of this post" \
+  "ops.lead,Ops Lead,ops.lead@corp.example,203.0.113.7" "$(sed -n 1p "$FX/spare.log")"
+ck "IP3 post: the ALERT repeat spares the IP in its headline" "203.0.113.7" "$(sed -n 2p "$FX/spare.log")"
+txt="$(sendn 1 | cut -d'|' -f3-)"; spare="$(sed -n 1p "$FX/spare.log" | tr ',' '\n')"
+mask() { printf '%s' "$1" | PII_GATE=on PII_SPARE="$spare" PII_VAULT_DIR="$T/vault" python3 "$T/scripts/lib/pii_provenance.py" mask - 2>/dev/null || true; }
+out="$(mask "$txt")"
+has "IP3 mask: IPv4 survives the real masker" "203.0.113.7" "$out"
+has "IP3 mask: IPv6 survives the real masker" "2001:db8::7" "$out"
+hasnt "IP3 mask: no ip_address placeholder" "<prod-pii:ip_address>" "$out"
+has "IP3 mask: a non-spared e-mail is still masked" "<prod-pii:email>" "$(mask "$txt x@example.com")"
+has "IP3 mask: a non-spared IP is still masked" "<prod-pii:ip_address>" "$(mask "$txt 192.0.2.5")"
+printf '203.0.113.7' | PII_VAULT_DIR="$T/vault" python3 "$T/scripts/lib/pii_provenance.py" record - >/dev/null 2>&1
+has "IP3 mask: a vaulted IP stays in full too" "203.0.113.7" "$(mask "$txt")"
+reset; say '{"state":"OK","headline":"quiet except 203.0.113.7","findings":[],"gaps":[]}'; tick 2026-01-01T10:00:00 >/dev/null
+ck "E19b post: an OK headline IP is spared on that reply only" "|203.0.113.7|" "$(tr '\n' '|' < "$FX/spare.log")"
 
 # --- terminal progress lines -------------------------------------------------------------------
 cfg "08:00-20:00"
@@ -453,6 +501,12 @@ ck "X4 201-char note exits 2" 2 "$(nwrc resolve latest 1 --note "$(printf 'x%.0s
 mv "$T/scripts/lib/pii-patterns.txt" "$T/pii.bak"
 ck "X4 missing PII file exits 2 (fail closed)" "2|no" "$(nwrc resolve latest 1 --note x)|$([[ -e "$RJ" ]] && echo yes || echo no)"
 mv "$T/pii.bak" "$T/scripts/lib/pii-patterns.txt"
+ck "IP4 resolve: a note with an IP is accepted" 0 "$(nwrc resolve latest 1 --note "office VPN 203.0.113.7")"
+rm -f "$RJ"
+ck "IP4 resolve: a bank account in the note is still rejected" 2 "$(nwrc resolve latest 1 --note "bank account 123456789 from 203.0.113.7")"
+cfg "" 'allow_pii: []'
+ck "IP4 resolve: allow_pii [] rejects the IP note" "2|no" "$(nwrc resolve latest 1 --note "office VPN 203.0.113.7")|$([[ -e "$RJ" ]] && echo yes || echo no)"
+cfg
 nw resolve latest 1 --note "retry by design" >/dev/null
 ck "X5 resolve again exits 0" 0 "$(nwrc resolve latest 1 --note "other words")"
 has "X5 says already" "already resolved 20260101T1000-1" "$(nw resolve latest 1 --note "other words")"
@@ -628,6 +682,12 @@ has "E23 brief prints role and staff fields" "identity a-1 label=actor role=admi
 argv="$(cat "$FX/claude.argv")"
 has "E24 prompt carries the evidence label rule" "\`label\`" "$argv"
 has "E24 prompt carries the staff role rule" "\`role\`" "$argv"
+reset; say "$OKV"; tick 2026-01-01T10:00:00 >/dev/null; argv="$(cat "$FX/claude.argv")"
+has "IP5 prompt names the allowed IP category" "IP addresses of admins and clients (IPv4 and IPv6), written in full" "$argv"
+hasnt "IP5 prompt has no leftover placeholder" "{{ALLOWED_PII}}" "$argv"
+cfg "" 'allow_pii: []'; reset; say "$OKV"; tick 2026-01-01T10:00:00 >/dev/null
+has "IP5 prompt with an empty set says none" "Allowed in full in any field: none" "$(cat "$FX/claude.argv")"
+cfg
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [[ $fail -eq 0 ]]

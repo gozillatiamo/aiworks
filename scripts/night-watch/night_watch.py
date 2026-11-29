@@ -45,6 +45,8 @@ EVIDENCE_KINDS = {"trace", "row", "identity", "metric", "log", "config"}
 MAX_IDS, MAX_CONCLUSION = 4, 600
 MAX_EVIDENCE_LINES, MAX_LABEL = 6, 80
 STAFF_FIELDS, STAFF_ROLES = ("username", "name", "email"), ("admin", "agent")
+DEFAULT_ALLOW_PII, NEVER_ALLOW = frozenset({"ip_address"}), frozenset({"jwt", "auth_token"})
+ALLOWED_PII_TEXT = {"ip_address": "IP addresses of admins and clients (IPv4 and IPv6), written in full"}
 EVIDENCE_ROLES = ("admin", "agent", "player", "service", "unknown")
 EMAIL_RX = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # A UUID, or a hex run that holds a letter (trace id, span id, hash): never a personal value, but its digits
@@ -135,13 +137,35 @@ def parse_hm(s):
     return int(m[1]) * 60 + int(m[2])
 
 
-def load_config():
-    raw = {}
+def _nw_block():
     for path in _files():
         raw = _block(path, "night_watch")
         if raw is not None:
-            break
-    raw = raw or {}
+            return raw
+    return None
+
+
+def allowed_pii(raw):
+    """The PII categories this org lets through in full (a frozenset), from the raw `allow_pii` value."""
+    if raw is None:
+        return DEFAULT_ALLOW_PII
+    try:
+        cats = json.loads(raw.replace("'", '"'))
+    except ValueError:
+        cats = None
+    if not isinstance(cats, list) or not all(isinstance(x, str) for x in cats):
+        raise ConfigError("allow_pii must be a list of strings such as [\"ip_address\"]")
+    known = {c for c, _ in pii_patterns()}
+    for c in cats:
+        if c in NEVER_ALLOW:
+            raise ConfigError(f"allow_pii: {c} is a credential and can never be allowed")
+        if c not in known:
+            raise ConfigError(f"allow_pii: unknown category '{c}' (see scripts/lib/pii-patterns.txt)")
+    return frozenset(cats)
+
+
+def load_config():
+    raw = _nw_block() or {}
     try:
         interval = int(raw.get("interval_minutes", "60"))
         timeout = int(raw.get("tick_timeout_minutes", "20"))
@@ -164,8 +188,13 @@ def load_config():
     if not channel:
         raise ConfigError("night_watch.channel is not set")
     lang = _scalar("case_report_language") or _scalar("language") or "en"
+    try:
+        allow = allowed_pii(raw.get("allow_pii"))
+    except OSError:
+        raise ConfigError("allow_pii: scripts/lib/pii-patterns.txt is missing")
     return {
         "channel": channel, "interval": interval, "timeout": timeout, "mention": mention,
+        "allow_pii": allow,
         "playbook": raw.get("playbook", "docs/night-watch/playbook.md"),
         "hours": (parse_hm(m[1]), parse_hm(m[2])), "lang": lang,
         "active": m[0],
@@ -338,8 +367,9 @@ def _posted_strings(v):
                 yield e.get(k, "")
 
 
-def validate(v):
-    """Return an error string, or None when the Verdict is acceptable."""
+def validate(v, allow=DEFAULT_ALLOW_PII):
+    """Return an error string, or None when the Verdict is acceptable.
+    allow: PII categories posted in full (night_watch.allow_pii); staff strings also skip e-mail."""
     if not isinstance(v, dict):
         return "invalid: not an object"
     if v.get("state") not in ("OK", "SUSPICIOUS", "ALERT", "BLIND"):
@@ -397,11 +427,11 @@ def validate(v):
         pats = pii_patterns()
     except OSError:
         return "pii-patterns-missing"
-    for strings, skip in ((_posted_strings(v), ""), (_staff_strings(v), "email")):
+    for strings, skip in ((_posted_strings(v), allow), (_staff_strings(v), allow | {"email"})):
         for s in strings:
             s = SERVICE_ACCOUNT_RX.sub("", s)
             for cat, rx in pats:
-                if cat != skip and rx.search(s):
+                if cat not in skip and rx.search(s):
                     return f"pii-in-verdict ({cat})"
     return None
 
@@ -443,6 +473,7 @@ def build_prompt(cfg, state, slot, t, res=()):
         "LANGUAGE_DIRECTIVE": f"LANGUAGE_DIRECTIVE: OUTPUT LANGUAGE = {cfg['lang']} "
                               "(case-report prose: headline and finding titles; brief_en stays English)",
         "PLAYBOOK": cfg["playbook"],
+        "ALLOWED_PII": ", ".join(ALLOWED_PII_TEXT.get(c, c) for c in sorted(cfg["allow_pii"])) or "none",
         "SLOT": slot.astimezone().isoformat(),
         "WINDOW_START": start.astimezone().isoformat(),
         "WINDOW_END": t.astimezone().isoformat(),
@@ -512,6 +543,18 @@ def prod_allowed():
 
 
 # ── posting ──────────────────────────────────────────────────────────────────────────────────────
+def allowed_values(text, allow):
+    """Values in `text` of an allowed PII category, exactly as the adapter's masker will see them."""
+    if not allow:
+        return []
+    sys.path.insert(0, str(ROOT / "scripts" / "lib"))
+    try:
+        import pii_provenance
+        return [val for _, _, cat, val in pii_provenance.iter_pii_spans(text) if cat in allow]
+    except ImportError:
+        return []
+
+
 class Poster:
     def __init__(self, cfg, state, slot):
         self.cfg, self.state, self.slot, self.t = cfg, state, slot, STR.get(cfg["lang"], STR["en"])
@@ -522,8 +565,10 @@ class Poster:
 
     def post(self, text, thread=None, need_ts=False, spare=()):
         """Return the posted ts ('' when posted without one), or None when the post failed.
-        spare: exact values the PII mask must leave alone in THIS post (staff names); every other post passes none."""
-        argv = [str(ROOT / "scripts" / "notify" / "send.sh"), "--channel", self.cfg["channel"]]
+        spare: exact values the PII mask must leave alone in THIS post (staff names), plus every allowed-category
+        value (default IP addresses) found in its text."""
+        spare = list(dict.fromkeys([*spare, *allowed_values(text, self.cfg["allow_pii"])]))
+        argv =[str(ROOT / "scripts" / "notify" / "send.sh"), "--channel", self.cfg["channel"]]
         if thread:
             argv += ["--thread-ts", thread]
         try:
@@ -731,7 +776,7 @@ def _tick_locked(cfg, t, slot):
             raw = out
             verdict, reason = extract_verdict(out, rc)
             if verdict is not None:
-                err = validate(verdict)
+                err = validate(verdict, cfg["allow_pii"])
                 if err:
                     verdict, reason = None, err
                 elif verdict["state"] in ("SUSPICIOUS", "ALERT"):
@@ -942,8 +987,13 @@ def resolve(argv):
     except OSError:
         _err("pii-patterns-missing")
         return 2
+    try:
+        allow = allowed_pii((_nw_block() or {}).get("allow_pii"))
+    except ConfigError as e:
+        _err(str(e))
+        return 2
     for cat, rx in pats:
-        if rx.search(note):
+        if cat not in allow and rx.search(note):
             _err(f"note looks like personal data ({cat}); identifiers only")
             return 2
     hits = _find_verdicts(a.slot)

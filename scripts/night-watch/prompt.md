@@ -35,6 +35,7 @@ Rules
   One exception: an `identity` evidence item with `role` `admin` or `agent` (internal staff) carries the FULL id
   plus `username`, `name` and `email`, read from the admin or agent table. Never a prefix of an id.
   Any other role never carries those three fields.
+  Allowed in full in any field: {{ALLOWED_PII}}. Write them as read; this is evidence, not personal data.
 - States: `OK` nothing outside the Playbook and baselines; `SUSPICIOUS` needs a person to look;
   `ALERT` likely harm or a fixed-rule breach; `BLIND` could not read production.
   The state must equal the highest finding severity. `OK` has no findings.
