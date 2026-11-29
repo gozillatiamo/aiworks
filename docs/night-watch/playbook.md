@@ -169,6 +169,8 @@ Name the path and the admin in the finding. `manual-transfer` is the common bank
 - No call to a deployed endpoint.
 - No write of any kind: no row, key, ticket, comment, post or merge request.
 - No player or end-customer personal data in the output: no email, phone, bank account number, holder name
-  or raw log body. Use player codes, trace ids, IPs, account last 4 and counts.
+  or raw log body. A client or admin IP address (IPv4 or IPv6) is evidence: write it in full, in the title,
+  label, conclusion or headline. It is not personal data here. Use player codes, trace ids, account last 4
+  and counts.
 - Internal staff are the exception: name an admin or agent actor by full id, username, display name and
   e-mail (identity evidence with `role` admin or agent).
