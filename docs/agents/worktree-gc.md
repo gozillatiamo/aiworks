@@ -10,12 +10,13 @@ aiworks gc --all                      # reclaim all of it; nothing else to run b
 aiworks gc --orphans                  # reap the UI-Delete leftovers
 aiworks gc --artifacts --idle-days 7  # clear target//node_modules from week-idle worktrees
 aiworks gc --dispatch --ttl-days 3    # reap stale slack/req-* dispatch worktrees
-aiworks gc --caches                   # clear uv / pnpm / npm / puppeteer caches
-aiworks gc --docker                   # build cache, dangling images, unattached build-cache volumes
+aiworks gc --caches                   # uv / pnpm / npm / puppeteer / Homebrew / Xcode DerivedData
+aiworks gc --docker                   # build cache, unused images, unattached build-cache volumes
+aiworks gc --volumes                  # the other unattached volumes (local databases); never in --all
 aiworks gc --claude                   # Claude Code worktrees idle past the TTL
 aiworks gc --path ~/code              # idle target//node_modules in checkouts outside this workspace
 aiworks gc --enable-sccache           # one-time: parallel-safe rebuild cache for Rust
-aiworks gc --install-schedule         # one-time: weekly --orphans --artifacts
+aiworks gc --install-schedule         # one-time: weekly run of all of the above except --dispatch, --volumes
 ```
 
 ## Beyond worktrees: host caches and plain checkouts
@@ -33,16 +34,20 @@ was: 80 GiB in two Docker volumes holding a Rust `target/`, 51 GiB in a primary 
 | pnpm | `pnpm store prune` | unreferenced packages only |
 | npm | `npm cache clean --force` | the whole cache |
 | puppeteer | `rm -rf ~/.cache/puppeteer` | downloaded browsers |
+| Homebrew | `brew cleanup --prune=all -s` | downloads and old versions |
+| Xcode | `rm -rf ~/Library/Developer/Xcode/DerivedData` | build products; skipped while Xcode is running |
 
 The worktree liveness and git checks do not apply here; each tool's own lock is the guard. uv
 holds one while any `uv run` / `uvx` process lives (an MCP server started that way is enough),
 so the GC bounds the wait to 10s, **skips** that cache with a warning and carries on. It never
 forces past the lock. A tool that is not installed is silently skipped.
 
-**`--docker`** runs the safe subset only: `docker builder prune -f` (build cache),
-`docker image prune -f` (dangling, untagged images), and `docker volume rm` on **unattached
-build-cache volumes**. Tagged images and containers are never touched. A stopped daemon is
-reported and skipped, not an error.
+**`--docker`** removes what docker can rebuild or re-pull: `docker builder prune -f` (build
+cache), `docker image prune -a -f` (every image no container references, tagged or not), and
+`docker volume rm` on **unattached build-cache volumes**. Containers are never touched, and a
+stopped container still counts as a reference, so nothing a `docker start` needs is taken.
+There is no `docker system prune`. The cost is a re-pull or rebuild on the next `up`. A stopped
+daemon is reported and skipped, not an error.
 
 A volume is where a local database lives, so a volume is removed only when two independent
 conditions both hold, with docker's own refusal as a third guard:
@@ -54,7 +59,7 @@ conditions both hold, with docker's own refusal as a third guard:
 | docker | `docker volume rm` runs without `-f`, so docker refuses a volume in use |
 
 A database volume matches no build-cache name, so it is out of reach whatever its state.
-There is no `docker volume prune` and no pattern override. The cost of a removed volume is
+`--docker` never takes one; only `--volumes` below does. The cost of a removed volume is
 one cold build. On macOS, Docker Desktop hands the freed space back when it is restarted;
 the run says so when it removed a volume.
 
@@ -67,17 +72,15 @@ deleted with `-d`, so an unmerged branch and its commits survive the directory. 
 HEAD has no branch to survive it, so one holding commits that are on no ref is kept. A stale
 agent lock is released first; the liveness checks have already proved nothing is using it.
 
-**Going further.** After `--caches` or `--docker` the run prints the cleanups it deliberately
-does not automate, because each deletes something a person may want:
+**`--volumes`** removes every *other* unattached volume, the ones that are not a build cache.
+It is the one selector outside `--all` and outside the weekly job, because it is the one thing
+here that does not regenerate: a local database lives in such a volume. The bare report lists
+each one with its size as `kept`, outside the reclaimable total, and names `--volumes` as the
+command that takes it. The unattached guard and docker's own refusal still apply.
 
-| Command | Deletes |
-|---|---|
-| `docker system prune -a` | every image not used by a running container (re-pulled on next `up`) |
-| `docker volume prune` | the remaining unused volumes; check `docker volume ls` first, local databases live here |
-| `brew cleanup --prune=all -s` | old Homebrew downloads and versions |
-| `aiworks gc --path DIR` | idle `target/` and `node_modules/` in checkouts outside this workspace |
-| `rm -rf ~/Library/Developer/Xcode/DerivedData` | Xcode build products (macOS) |
-| `ncdu -x ~` | nothing; shows what is actually big (`brew install ncdu`) |
+There is no "run these yourself" list any more. Everything the GC used to print as a manual
+follow-up is now a selector: unused images under `--docker`, Homebrew and Xcode under
+`--caches`, the remaining volumes under `--volumes`.
 
 **The workspace itself** is swept by `--artifacts` with no flag: the primary clones at the
 workspace root and every worktree nested under it, by the `--path` rules below. The root is
@@ -217,8 +220,10 @@ aiworks gc --schedule-status      # installed? loaded? when did it last run?
 aiworks gc --uninstall-schedule
 ```
 
-It runs `--orphans --artifacts` — deliberately **not** `--dispatch`, which would race the
-dispatcher's own sweep over the same worktrees. On a non-Darwin host, `--install-schedule`
+It runs `--orphans --artifacts --claude --caches --docker`: everything in `--all` except
+`--dispatch`, which would race the dispatcher's own sweep over the same worktrees. `--volumes`
+and `--force` are never scheduled. An install that predates this keeps the old, narrower
+plist: re-run `aiworks gc --install-schedule` to pick up the new arguments. On a non-Darwin host, `--install-schedule`
 prints the equivalent crontab line instead of installing anything.
 
 Two details the plist has to get right, both covered by the selftest:

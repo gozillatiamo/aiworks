@@ -168,13 +168,16 @@ echo "── --caches"
 
 CALLS="$TMP/calls"; mkdir -p "$TMP/cache/uv" "$TMP/home/.cache/puppeteer"
 echo x > "$TMP/cache/uv/blob"; echo x > "$TMP/home/.cache/puppeteer/blob"
-for t in uv pnpm npm; do
+mkdir -p "$TMP/cache/brew" "$TMP/home/Library/Developer/Xcode/DerivedData/App"
+printf '#!/usr/bin/env bash\nexit "${XCODE_UP:-1}"\n' > "$TMP/bin/pgrep"; chmod +x "$TMP/bin/pgrep"
+for t in uv pnpm npm brew; do
   cat > "$TMP/bin/$t" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
   "cache dir")        echo "$TMP/cache/uv"; exit 0 ;;
   "store path")       echo "$TMP/cache/pnpm"; exit 0 ;;
   "config get cache") echo "$TMP/cache/npm"; exit 0 ;;
+  "--cache")          echo "$TMP/cache/brew"; exit 0 ;;
 esac
 echo "$t \$* UV_LOCK_TIMEOUT=\${UV_LOCK_TIMEOUT:-}" >> "$CALLS"
 [[ "\${FAIL:-}" == "$t" ]] && exit 1
@@ -190,6 +193,10 @@ run_caches -n >/dev/null
 check "--caches -n runs no clearing command" "$r" "idle"
 [[ -d "$TMP/home/.cache/puppeteer" ]] && r=present || r=gone
 check "--caches -n leaves puppeteer alone" "$r" "present"
+out="$(XCODE_UP=0 run_caches)"
+grep -q 'skip  Xcode DerivedData' <<<"$out" && r=skipped || r=cleared
+[[ -d "$TMP/home/Library/Developer/Xcode/DerivedData" ]] || r=cleared
+check "DerivedData is KEPT while Xcode runs" "$r" "skipped"
 
 out="$(FAIL=uv run_caches)"; rc=$?
 [[ "$VERBOSE" -eq 1 ]] && printf '%s\n' "$out" | sed 's/^/      /'
@@ -204,6 +211,10 @@ grep -q '^npm cache clean --force' "$CALLS" && r=yes || r=no
 check "npm cache is cleaned" "$r" "yes"
 [[ -d "$TMP/home/.cache/puppeteer" ]] && r=present || r=gone
 check "puppeteer browsers are removed" "$r" "gone"
+grep -q '^brew cleanup --prune=all -s' "$CALLS" && r=yes || r=no
+check "Homebrew is cleaned" "$r" "yes"
+[[ -d "$TMP/home/Library/Developer/Xcode/DerivedData" ]] && r=present || r=gone
+check "Xcode DerivedData is removed" "$r" "gone"
 
 # ── --docker: the safe subset only ───────────────────────────────────────────────
 echo "── --docker"
@@ -238,19 +249,33 @@ out="$(run_docker)"
 [[ "$VERBOSE" -eq 1 ]] && printf '%s\n' "$out" | sed 's/^/      /'
 grep -q '^docker builder prune -f$' "$CALLS" && r=yes || r=no
 check "build cache is pruned" "$r" "yes"
-grep -q '^docker image prune -f$' "$CALLS" && r=yes || r=no
-check "dangling images are pruned" "$r" "yes"
+grep -q '^docker image prune -a -f$' "$CALLS" && r=yes || r=no
+check "images no container uses are pruned" "$r" "yes"
 grep -q '^docker volume rm svc_target$' "$CALLS" && r=yes || r=no
 check "an unattached build-cache volume is removed" "$r" "yes"
 grep -q 'test_db' "$CALLS" && r=reached || r=safe
 check "an unattached DATABASE volume is never touched" "$r" "safe"
 grep -q 'live_target' "$CALLS" && r=reached || r=safe
 check "a build-cache volume a container references is never touched" "$r" "safe"
-# Safe subset: no volume prune, no forced rm, no -a (that would take tagged images with it).
-grep -q -E 'volume prune|system prune| -a| -f .*volume|volume rm -f' "$CALLS" && r=reached || r=safe
-check "no blanket volume prune, no forced rm, no tagged images" "$r" "safe"
-grep -q 'docker volume prune' <<<"$out" && r=yes || r=no
-check "the further-cleaning hints are printed" "$r" "yes"
+# No volume prune, no forced rm, no system prune (that would take stopped containers with it).
+grep -q -E 'volume prune|system prune|volume rm -f' "$CALLS" && r=reached || r=safe
+check "no blanket volume prune, no forced rm, no system prune" "$r" "safe"
+grep -q 'Going further' <<<"$out" && r=printed || r=none
+check "no manual follow-up section is printed" "$r" "none"
+
+# --volumes: the database volumes, only when asked by name
+: > "$CALLS"
+out="$(PATH="$TMP/bin:$PATH" HOME="$TMP/home" SUPERSET_HOME_DIR="$TMP/home/.paradev" bash "$GC" 2>&1)"
+grep -q 'kept  volume test_db_shard-1 .*aiworks gc --volumes' <<<"$out" && r=yes || r=no
+check "the bare report lists a database volume and names --volumes" "$r" "yes"
+grep -q 'reclaimable: .*GiB' <<<"$out" && ! grep -q 'would remove  volume test_db' <<<"$out" && r=out || r=in
+check "a database volume stays out of the reclaimable total" "$r" "out"
+: > "$CALLS"
+PATH="$TMP/bin:$PATH" HOME="$TMP/home" SUPERSET_HOME_DIR="$TMP/home/.paradev" bash "$GC" --volumes >/dev/null 2>&1
+grep -q '^docker volume rm test_db_shard-1$' "$CALLS" && r=yes || r=no
+check "--volumes removes an unattached database volume" "$r" "yes"
+grep -q -E 'live_target|svc_target|prune' "$CALLS" && r=reached || r=safe
+check "--volumes takes nothing attached and runs no prune" "$r" "safe"
 
 : > "$CALLS"
 out="$(DOCKER_DOWN=1 run_docker)"; rc=$?
@@ -299,6 +324,10 @@ check "scheduled job reaps orphans" "$r" "yes"
 # race two GCs over the same worktrees.
 grep -q -- '--dispatch' "$TMP/test.plist" && r=present || r=absent
 check "scheduled job does NOT duplicate the dispatch sweep" "$r" "absent"
+r=yes; for a in --artifacts --claude --caches --docker; do grep -q -- "<string>$a</string>" "$TMP/test.plist" || r=no; done
+check "scheduled job covers artifacts, Claude worktrees, caches and docker" "$r" "yes"
+grep -q -e '--volumes' -e '--force' "$TMP/test.plist" && r=present || r=absent
+check "scheduled job never takes database volumes and never forces" "$r" "absent"
 # An unattended run must never inherit the interactive 3-day default.
 grep -A1 -- '--idle-days' "$TMP/test.plist" | grep -q '<string>7</string>' && r=7 || r=other
 check "unattended idle threshold is the conservative 7d" "$r" "7"
@@ -306,7 +335,7 @@ grep -q 'homebrew' "$TMP/test.plist" && r=yes || r=no
 check "plist sets a PATH launchd can find the CLIs on" "$r" "yes"
 grep -q '\.paradev/bin' "$TMP/test.plist" && r=yes || r=no
 check "plist PATH reaches ~/.paradev/bin" "$r" "yes"
-cron_line 7 | grep -q -- '--orphans --artifacts --idle-days 7' && r=ok || r=bad
+cron_line 7 | grep -q -- '--orphans --artifacts --claude --caches --docker --idle-days 7' && r=ok || r=bad
 check "non-Darwin cron fallback line is well-formed" "$r" "ok"
 
 # ── the workspace CLI must be told --local: bare, it answers for cloud workspaces ──
