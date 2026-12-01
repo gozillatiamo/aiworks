@@ -180,3 +180,4 @@ workspace.config.local.yaml
 /.claude/skills/ponytail-review
 # <<< aiworks cursor: plugin-skill links
 /venus-design-system/
+/partner-service/

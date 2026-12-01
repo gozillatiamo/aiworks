@@ -347,6 +347,13 @@ products:
         green: "unit tests + integration tests passed successfully"
         guardian_focus: "secrets, data-protection, input validation"
 
+      - url: git@gitlab.com:bluepicode/ofb/partner-service.git
+        kind: backend
+        desc: The Partner Program service, split out of agent-webservice (HTTP only, served under /partner/*). Reads MAD and the shards with agent-db as the schema owner, and accepts the back-office token agent-webservice issues.
+        lang: rust
+        green: "unit tests + integration tests passed successfully"
+        guardian_focus: "secrets, data-protection, input validation"
+
       - url: git@gitlab.com:bluepicode/ofb/dev-script.git
         kind: script
         desc: The developer scripts that use for troubleshooting on production(and usable for staging and local). It's variants of scripts for different purposes like postgres queries, and shell scripts to generate curl commands, and might add more in the future.

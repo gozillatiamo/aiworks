@@ -354,6 +354,15 @@ const REPOS = {
     guardianFocus: 'secrets, data-protection, input validation',
     distribute: null,
   },
+  'partner-service': {
+    path: 'partner-service', kind: 'backend',
+    base: { feature: 'develop', fix: 'develop' },
+    plan: 'development-planner', build: 'developer', review: 'code-reviewer',
+    guard: true, perf: true,
+    green: 'unit tests + integration tests passed successfully',
+    guardianFocus: 'secrets, data-protection, input validation',
+    distribute: null,
+  },
   'dev-script': {
     path: 'dev-script', kind: 'script',
     base: { feature: 'develop', fix: 'develop' },

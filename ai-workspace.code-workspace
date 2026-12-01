@@ -97,6 +97,10 @@
       "path": "lotto-service"
     },
     {
+      "name": "partner-service",
+      "path": "partner-service"
+    },
+    {
       "name": "dev-script",
       "path": "dev-script"
     }

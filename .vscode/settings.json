@@ -27,6 +27,7 @@
     "ofb-k6-loadtests/dist": true,
     "ofb-k6-loadtests/coverage": true,
     "ofb-k6-loadtests/.expo": true,
-    "bet-commission-sub/target": true
+    "bet-commission-sub/target": true,
+    "partner-service/target": true
   }
 }
