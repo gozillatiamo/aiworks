@@ -44,8 +44,15 @@
 #     --artifacts      reap target/ + node_modules from IDLE worktrees, live ones included
 #     --dispatch       reap slack/req-* dispatch worktrees past their TTL
 #     --caches         clear host tool caches: uv · pnpm store · npm · puppeteer (all regenerable)
-#     --docker         docker builder prune + dangling-image prune. Never volumes, never tagged images
-#     --all            all five
+#     --docker         docker builder prune + dangling-image prune + unattached BUILD-CACHE volumes
+#                      (target / cargo-home / node_modules …). Never a database volume, never a
+#                      tagged image, never a volume a container still references
+#     --claude         reap Claude Code worktrees (<workspace>/.claude/worktrees/*) idle past the TTL
+#     --all            all six — the one command that reclaims everything safe to reclaim
+#
+#   --artifacts also sweeps the WORKSPACE this script lives in (its primary clones and every
+#   worktree nested under it), exactly as if it were passed as --path. AIWORKS_GC_ROOT overrides
+#   the root; set it empty to switch that off.
 #
 #   Options:
 #     --project NAME   only this Paradev project (default: every project)
@@ -53,7 +60,7 @@
 #                      are not Paradev worktrees. Implies --artifacts. Same liveness checks, run per
 #                      project; target/ is only cleared beside a Cargo.toml.
 #     --idle-days N    (--artifacts) idle threshold, default 3 (7 for the scheduled job)
-#     --ttl-days N     (--dispatch)  age threshold, default 7
+#     --ttl-days N     (--dispatch, --claude) age threshold, default 7
 #     -n, --dry-run    print what WOULD happen; change nothing
 #     -f, --force      remove even when dirty/unpushed (never overrides the liveness checks)
 #     --enable-sccache one-time host setup: install sccache + wire it as rustc-wrapper
@@ -82,7 +89,7 @@ warn() { printf '    %s! %s%s\n' "$c_warn" "$*" "$c_off"; }
 die()  { printf '%serror: %s%s\n' "$c_err" "$*" "$c_off" >&2; exit 1; }
 
 # ── args ──────────────────────────────────────────────────────────────────────────
-DO_ORPHANS=0 DO_ARTIFACTS=0 DO_DISPATCH=0 DO_CACHES=0 DO_DOCKER=0 REPORT_ONLY=1
+DO_ORPHANS=0 DO_ARTIFACTS=0 DO_DISPATCH=0 DO_CACHES=0 DO_DOCKER=0 DO_CLAUDE=0 REPORT_ONLY=1
 EXTRA_PATHS=()
 DRY=0 FORCE=0 IDLE_DAYS=3 TTL_DAYS=7 PROJECT= SCCACHE=0 IDLE_SET=0 SCHEDULE=
 usage() { sed -n '2,/^set -uo/p' "$0" | sed 's/^# \{0,1\}//; s/^#//' | sed '$d'; }
@@ -93,7 +100,8 @@ while [[ $# -gt 0 ]]; do
     --dispatch)  DO_DISPATCH=1; REPORT_ONLY=0; shift ;;
     --caches)    DO_CACHES=1;   REPORT_ONLY=0; shift ;;
     --docker)    DO_DOCKER=1;   REPORT_ONLY=0; shift ;;
-    --all)       DO_ORPHANS=1; DO_ARTIFACTS=1; DO_DISPATCH=1; DO_CACHES=1; DO_DOCKER=1; REPORT_ONLY=0; shift ;;
+    --claude)    DO_CLAUDE=1;   REPORT_ONLY=0; shift ;;
+    --all)       DO_ORPHANS=1; DO_ARTIFACTS=1; DO_DISPATCH=1; DO_CACHES=1; DO_DOCKER=1; DO_CLAUDE=1; REPORT_ONLY=0; shift ;;
     --path)      EXTRA_PATHS+=("${2:?--path needs a directory}"); DO_ARTIFACTS=1; REPORT_ONLY=0; shift 2 ;;
     --project)   PROJECT="${2:?--project needs a name}"; shift 2 ;;
     --idle-days) IDLE_DAYS="${2:?--idle-days needs a number}"; IDLE_SET=1; shift 2 ;;
@@ -114,10 +122,17 @@ done
 # No selector: report every category, touch nothing. Reporting is always safe. A bare
 # --enable-sccache / --*-schedule is a host-setup action on its own, not a reason to sweep.
 if [[ "$REPORT_ONLY" -eq 1 && "$SCCACHE" -eq 0 && -z "$SCHEDULE" ]]; then
-  DO_ORPHANS=1; DO_ARTIFACTS=1; DO_DISPATCH=1; DO_CACHES=1; DO_DOCKER=1; DRY=1
+  DO_ORPHANS=1; DO_ARTIFACTS=1; DO_DISPATCH=1; DO_CACHES=1; DO_DOCKER=1; DO_CLAUDE=1; DRY=1
 fi
 
 WT_ROOT="${SUPERSET_HOME_DIR:-$HOME/.paradev}/worktrees"
+# The workspace this script belongs to: the MAIN worktree of its repo, so a run from inside a
+# Paradev or Claude worktree still resolves to the primary checkout, where the big target/ is.
+# Unset derives it; set-but-empty disables it (the selftest does, to stay hermetic).
+if [[ -z "${AIWORKS_GC_ROOT+x}" ]]; then
+  AIWORKS_GC_ROOT="$(git -C "$(dirname "$0")" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')"
+fi
+WS_ROOT="$AIWORKS_GC_ROOT"
 FREED_KB=0
 
 # ── helpers ───────────────────────────────────────────────────────────────────────
@@ -309,13 +324,53 @@ clear_host_caches() {
 # The SAFE subset only: build cache and dangling (untagged) images, both rebuilt or re-pulled
 # on demand. Tagged images, containers and volumes are never touched — a volume is where a
 # local database lives. The aggressive forms are listed by further_hints, for a human to run.
+docker_kb() {  # docker's decimal size string ("48.79GB") -> KiB
+  awk -v s="$1" 'BEGIN{ n = s + 0; u = s; sub(/^[0-9.]+/, "", u)
+    m = (u == "TB") ? 1e12 : (u == "GB") ? 1e9 : (u == "MB") ? 1e6 : (u == "kB") ? 1e3 : 1
+    printf "%d", n * m / 1024 }'
+}
+
+# Volumes that are provably a BUILD CACHE and provably unattached. Two independent conditions,
+# both required: no container — running OR stopped — references it (Links == 0), and its name
+# says build cache. A database volume matches neither name, so it is out of reach by
+# construction, and `docker volume rm` (never -f) is a third guard: docker itself refuses a
+# volume in use. Emits "name<TAB>size" per volume.
+cache_volumes() {
+  local name size
+  while IFS=$'\t' read -r name size; do
+    case "$name" in
+      *target*|*cargo-home*|*cargo_home*|*cargo-registry*|*cargo-cache*|*sccache*|*node_modules*|*build-cache*)
+        printf '%s\t%s\n' "$name" "$size" ;;
+    esac
+  done < <(docker system df -v --format '{{json .Volumes}}' 2>/dev/null \
+             | jq -r '.[]? | select((.Links | tostring) == "0") | [.Name, .Size] | @tsv' 2>/dev/null)
+}
+
+clear_cache_volumes() {
+  local name size kb n=0 freed=0
+  while IFS=$'\t' read -r name size; do
+    [[ -n "$name" ]] || continue
+    n=1; kb="$(docker_kb "$size")"
+    if [[ "$DRY" -eq 1 ]]; then
+      info "would remove  volume $name  ($(human "$kb"))"; FREED_KB=$((FREED_KB + kb)); continue
+    fi
+    if docker volume rm "$name" >/dev/null 2>&1; then
+      ok "removed  volume $name  ($(human "$kb"))"; FREED_KB=$((FREED_KB + kb)); freed=1
+    else warn "skip  volume $name  — docker refused (in use?)"; fi
+  done < <(cache_volumes)
+  [[ "$n" -eq 0 ]] && info "no unattached build-cache volumes"
+  [[ "$freed" -eq 1 && "$(uname -s)" == "Darwin" ]] && info "${c_dim}restart Docker Desktop to hand the freed space back to macOS (its VM disk shrinks on restart)${c_off}"
+  return 0
+}
+
 clear_docker() {
-  step "Docker — build cache + dangling images (never volumes, never tagged images)"
+  step "Docker — build cache · dangling images · unattached build-cache volumes (never a database volume)"
   command -v docker >/dev/null 2>&1 || { info "docker not installed"; return 0; }
   docker info >/dev/null 2>&1 || { warn "skip  docker — the daemon is not running (start Docker Desktop, re-run)"; return 0; }
   if [[ "$DRY" -eq 1 ]]; then
     docker system df 2>/dev/null | sed 's/^/    /'
     info "would run: docker builder prune -f  ·  docker image prune -f"
+    clear_cache_volumes
     return 0
   fi
   local out
@@ -323,6 +378,7 @@ clear_docker() {
   else warn "skip  docker builder prune — $(tail -1 <<<"$out")"; fi
   if out="$(docker image prune -f 2>&1)"; then ok "dangling images: $(tail -1 <<<"$out")"
   else warn "skip  docker image prune — $(tail -1 <<<"$out")"; fi
+  clear_cache_volumes
 }
 
 # Printed after the caches/docker sections: the cleanups that are NOT automatic because each
@@ -330,12 +386,11 @@ clear_docker() {
 further_hints() {
   step "Going further — manual, each deletes something you may want"
   info "docker system prune -a        every image not used by a running container (re-pulled on next up)"
-  info "docker volume prune           unused volumes. Local databases live here: check \`docker volume ls\` first"
+  info "docker volume prune           the REMAINING unused volumes. Local databases live here: check \`docker volume ls\` first"
   info "brew cleanup --prune=all -s   old Homebrew downloads and versions"
-  info "cargo sweep --time 30 -r DIR  Rust target/ dirs idle 30d (cargo install cargo-sweep); or --path DIR"
+  info "aiworks gc --path DIR         idle target/ + node_modules in checkouts outside this workspace"
   info "rm -rf ~/Library/Developer/Xcode/DerivedData     Xcode build products (macOS)"
   info "ncdu -x ~                     find what is actually big (brew install ncdu)"
-  info "${c_dim}Docker Desktop on macOS keeps its VM disk at full size after a prune until Docker is restarted${c_off}"
 }
 
 # ── sccache (opt-in, one-time host setup) ─────────────────────────────────────────
@@ -485,7 +540,7 @@ summary() {
   step "Summary"
   if [[ "$DRY" -eq 1 ]]; then
     info "reclaimable: $(human "$FREED_KB")"
-    [[ "$REPORT_ONLY" -eq 1 ]] && info "report only — pass --all (or a selector) to act, -n to preview a real run"
+    [[ "$REPORT_ONLY" -eq 1 ]] && info "report only — \`aiworks gc --all\` reclaims everything listed above (or pass one selector)"
   else
     ok "reclaimed: $(human "$FREED_KB")"
   fi
@@ -504,12 +559,12 @@ command -v jq >/dev/null 2>&1 || die "jq is required (brew install jq)"
 
 if [[ "$SCCACHE" -eq 1 ]]; then
   enable_sccache
-  [[ "$DO_ORPHANS$DO_ARTIFACTS$DO_DISPATCH$DO_CACHES$DO_DOCKER" == "00000" ]] && exit 0
+  [[ "$DO_ORPHANS$DO_ARTIFACTS$DO_DISPATCH$DO_CACHES$DO_DOCKER$DO_CLAUDE" == "000000" ]] && exit 0
 fi
 
 [[ "$DO_CACHES" -eq 1 ]] && clear_host_caches
 [[ "$DO_DOCKER" -eq 1 ]] && clear_docker
-if [[ "$DO_CACHES$DO_DOCKER" != "00" && "$DO_ORPHANS$DO_ARTIFACTS$DO_DISPATCH" == "000" ]]; then summary; exit 0; fi
+if [[ "$DO_CACHES$DO_DOCKER" != "00" && "$DO_ORPHANS$DO_ARTIFACTS$DO_DISPATCH$DO_CLAUDE" == "0000" ]]; then summary; exit 0; fi
 
 command -v paradev >/dev/null 2>&1 || die "the 'paradev' CLI is not on PATH — this GC reads the live workspace list from it and refuses to guess"
 [[ -d "$WT_ROOT" ]] || { ok "no $WT_ROOT — nothing to collect"; exit 0; }
@@ -566,6 +621,9 @@ if [[ "$DO_ARTIFACTS" -eq 1 ]]; then
   # --path roots: checkouts outside Paradev. I2 is judged per PROJECT (the dir holding the
   # artifact), so one live repo does not shield its idle neighbours and nothing under a running
   # build is touched. target/ only counts beside a Cargo.toml — elsewhere it is just a name.
+  # The workspace itself is an implicit root: its primary clones hold the largest target/ on
+  # the machine and are no Paradev worktree, so without this `--all` walks straight past them.
+  [[ -n "$WS_ROOT" && -d "$WS_ROOT" && " ${EXTRA_PATHS[*]:-} " != *" $WS_ROOT "* ]] && EXTRA_PATHS+=("$WS_ROOT")
   for root in "${EXTRA_PATHS[@]:-}"; do
     [[ -n "$root" ]] || continue
     [[ -d "$root" ]] || { warn "--path $root is not a directory"; continue; }
@@ -618,6 +676,38 @@ if [[ "$DO_DISPATCH" -eq 1 ]]; then
     remove_worktree "$wt"
   done
   [[ "$hits" -eq 0 ]] && info "none past TTL"
+fi
+
+# ── 4. Claude Code worktrees past their TTL ───────────────────────────────────────
+# `claude --worktree` and the Agent tool's worktree isolation leave <workspace>/.claude/worktrees/<name>
+# behind, and nothing lists which are still wanted — so the only evidence is the same I2 and git
+# checks every other reap passes: untouched for the TTL, no process inside, nothing uncommitted
+# or unpushed. The branch outlives the directory (`branch -d`), so committed work is never lost;
+# a DETACHED head has no branch to outlive it, so one holding commits on no ref is kept.
+if [[ "$DO_CLAUDE" -eq 1 && -n "$WS_ROOT" && -d "$WS_ROOT/.claude/worktrees" ]]; then
+  step "Claude Code worktrees idle ${TTL_DAYS}d+ under $WS_ROOT/.claude/worktrees"
+  hits=0 kept=0
+  for wt in "$WS_ROOT"/.claude/worktrees/*; do
+    [[ -d "$wt" ]] || continue
+    if reason="$(busy_reason "$wt" "$TTL_DAYS")"; then kept=$((kept + 1)); dim "keep  $(basename "$wt")  — in use ($reason)"; continue; fi
+    hits=$((hits + 1))
+    reason="$(git_unsafe_reason "$wt")" || {
+      reason=
+      if ! git -C "$wt" symbolic-ref -q HEAD >/dev/null 2>&1 \
+         && [[ -z "$(git -C "$wt" for-each-ref --contains HEAD 2>/dev/null)" ]]; then
+        reason="detached HEAD holds commits on no branch"
+      fi
+    }
+    if [[ -n "$reason" ]]; then
+      if [[ "$FORCE" -eq 1 ]]; then warn "forcing removal despite: $reason"
+      else warn "skip  $(basename "$wt")  — $reason  (--force to override)"; continue; fi
+    fi
+    # A lock left by a finished agent would make `git worktree remove` refuse and leave the
+    # registration behind; the liveness checks above already proved nothing is using it.
+    [[ "$DRY" -eq 1 ]] || git -C "$wt" worktree unlock "$wt" >/dev/null 2>&1
+    remove_worktree "$wt"
+  done
+  [[ "$hits" -eq 0 ]] && info "none past TTL  ($kept in use)"
 fi
 
 summary

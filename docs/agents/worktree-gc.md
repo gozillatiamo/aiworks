@@ -1,25 +1,29 @@
 # Worktree GC — reclaiming disk without serializing builds
 
-`aiworks gc` reclaims disk from Paradev worktrees. Run it with no arguments and it only
-reports; it changes nothing until you pass a selector.
+`aiworks gc` reclaims disk from Paradev worktrees and everything else this workspace leaves on
+the machine. Two commands are the whole interface: run it bare to see what is reclaimable,
+then `aiworks gc --all` to reclaim it. Bare, it only reports and changes nothing.
 
 ```bash
-aiworks gc                            # what is orphaned / idle / past TTL, and how much
-aiworks gc --all -n                   # preview a real run
+aiworks gc                            # what is reclaimable, and how much
+aiworks gc --all                      # reclaim all of it; nothing else to run by hand
 aiworks gc --orphans                  # reap the UI-Delete leftovers
 aiworks gc --artifacts --idle-days 7  # clear target//node_modules from week-idle worktrees
 aiworks gc --dispatch --ttl-days 3    # reap stale slack/req-* dispatch worktrees
 aiworks gc --caches                   # clear uv / pnpm / npm / puppeteer caches
-aiworks gc --docker                   # docker build cache + dangling images (never volumes)
-aiworks gc --path ~/code              # idle target//node_modules outside Paradev worktrees
+aiworks gc --docker                   # build cache, dangling images, unattached build-cache volumes
+aiworks gc --claude                   # Claude Code worktrees idle past the TTL
+aiworks gc --path ~/code              # idle target//node_modules in checkouts outside this workspace
 aiworks gc --enable-sccache           # one-time: parallel-safe rebuild cache for Rust
 aiworks gc --install-schedule         # one-time: weekly --orphans --artifacts
 ```
 
 ## Beyond worktrees: host caches and plain checkouts
 
-Three selectors cover disk that is not a Paradev worktree. All are included in `--all` and in
-the bare report.
+Four selectors cover disk that is not a Paradev worktree. All are included in `--all` and in
+the bare report. Measured on one machine on 2026-12-01, they were where the disk actually
+was: 80 GiB in two Docker volumes holding a Rust `target/`, 51 GiB in a primary clone's
+`target/`, 10 GiB under `.claude/worktrees`, against 5 GiB the GC could reach at the time.
 
 **`--caches`** clears host-wide tool caches. Everything in it regenerates on next use:
 
@@ -35,11 +39,33 @@ holds one while any `uv run` / `uvx` process lives (an MCP server started that w
 so the GC bounds the wait to 10s, **skips** that cache with a warning and carries on. It never
 forces past the lock. A tool that is not installed is silently skipped.
 
-**`--docker`** runs the safe subset only: `docker builder prune -f` (build cache) and
-`docker image prune -f` (dangling, untagged images). Tagged images, containers and **volumes
-are never touched**; a volume is where a local database lives. A stopped daemon is reported and
-skipped, not an error. On macOS, Docker Desktop keeps its VM disk image at full size after a
-prune until Docker is restarted.
+**`--docker`** runs the safe subset only: `docker builder prune -f` (build cache),
+`docker image prune -f` (dangling, untagged images), and `docker volume rm` on **unattached
+build-cache volumes**. Tagged images and containers are never touched. A stopped daemon is
+reported and skipped, not an error.
+
+A volume is where a local database lives, so a volume is removed only when two independent
+conditions both hold, with docker's own refusal as a third guard:
+
+| Guard | Rule |
+|---|---|
+| unattached | no container, running **or stopped**, references it (`Links` is 0) |
+| build cache by name | the name contains `target`, `cargo-home`, `cargo_home`, `cargo-registry`, `cargo-cache`, `sccache`, `node_modules` or `build-cache` |
+| docker | `docker volume rm` runs without `-f`, so docker refuses a volume in use |
+
+A database volume matches no build-cache name, so it is out of reach whatever its state.
+There is no `docker volume prune` and no pattern override. The cost of a removed volume is
+one cold build. On macOS, Docker Desktop hands the freed space back when it is restarted;
+the run says so when it removed a volume.
+
+**`--claude`** reaps Claude Code worktrees: `<workspace>/.claude/worktrees/<name>`, left by
+`claude --worktree` and by agents run with worktree isolation. Nothing lists which are still
+wanted, so each must pass the same checks as any other reap: untouched for `--ttl-days`
+(default 7), no process inside, no held cargo lock, nothing uncommitted or unpushed in it or
+in a repo nested inside it. Removal goes through `git worktree remove`, and the branch is
+deleted with `-d`, so an unmerged branch and its commits survive the directory. A detached
+HEAD has no branch to survive it, so one holding commits that are on no ref is kept. A stale
+agent lock is released first; the liveness checks have already proved nothing is using it.
 
 **Going further.** After `--caches` or `--docker` the run prints the cleanups it deliberately
 does not automate, because each deletes something a person may want:
@@ -47,15 +73,21 @@ does not automate, because each deletes something a person may want:
 | Command | Deletes |
 |---|---|
 | `docker system prune -a` | every image not used by a running container (re-pulled on next `up`) |
-| `docker volume prune` | unused volumes; check `docker volume ls` first, local databases live here |
+| `docker volume prune` | the remaining unused volumes; check `docker volume ls` first, local databases live here |
 | `brew cleanup --prune=all -s` | old Homebrew downloads and versions |
-| `cargo sweep --time 30 -r DIR` | Rust `target/` dirs idle 30 days (`cargo install cargo-sweep`), or use `--path DIR` |
+| `aiworks gc --path DIR` | idle `target/` and `node_modules/` in checkouts outside this workspace |
 | `rm -rf ~/Library/Developer/Xcode/DerivedData` | Xcode build products (macOS) |
 | `ncdu -x ~` | nothing; shows what is actually big (`brew install ncdu`) |
 
-**`--path DIR`** (repeatable) extends the `--artifacts` sweep to checkouts that are not
-Paradev worktrees, such as a primary clone's `target/`, which on a Rust service is routinely
-tens of GiB. It implies `--artifacts` and still runs the sweep through the Paradev CLI
+**The workspace itself** is swept by `--artifacts` with no flag: the primary clones at the
+workspace root and every worktree nested under it, by the `--path` rules below. The root is
+the main worktree of the repo the script lives in, so a run from inside a Paradev or Claude
+worktree still reaches the primary checkout. `AIWORKS_GC_ROOT` overrides it, and set empty
+switches it off. The weekly job runs `--artifacts`, so it covers the workspace too, at its
+7-day threshold.
+
+**`--path DIR`** (repeatable) extends the `--artifacts` sweep to checkouts outside the
+workspace. It implies `--artifacts` and still runs the sweep through the Paradev CLI
 precondition. It keeps invariant I2 but judges it **per project** (the directory holding the
 `target/` or `node_modules/`), not per root: one repo being edited does not shield its idle
 neighbours, and a running build is never touched. `target/` is only cleared beside a
