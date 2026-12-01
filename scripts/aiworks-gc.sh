@@ -43,12 +43,16 @@
 #     --orphans        reap worktrees Paradev no longer lists (the UI-Delete leftovers)
 #     --artifacts      reap target/ + node_modules from IDLE worktrees, live ones included
 #     --dispatch       reap slack/req-* dispatch worktrees past their TTL
-#     --caches         clear host tool caches: uv · pnpm store · npm · puppeteer (all regenerable)
-#     --docker         docker builder prune + dangling-image prune + unattached BUILD-CACHE volumes
-#                      (target / cargo-home / node_modules …). Never a database volume, never a
-#                      tagged image, never a volume a container still references
+#     --caches         clear host tool caches: uv · pnpm store · npm · puppeteer · Homebrew ·
+#                      Xcode DerivedData (all regenerable)
+#     --docker         docker build cache + every image NO container uses + unattached BUILD-CACHE
+#                      volumes (target / cargo-home / node_modules …). Never a database volume,
+#                      never anything a container — running or stopped — still references
 #     --claude         reap Claude Code worktrees (<workspace>/.claude/worktrees/*) idle past the TTL
-#     --all            all six — the one command that reclaims everything safe to reclaim
+#     --all            all six — the one command that reclaims everything that regenerates
+#     --volumes        every OTHER unattached docker volume. NOT in --all and never scheduled:
+#                      a local database lives in one, and it does not come back. The bare report
+#                      lists what it would take
 #
 #   --artifacts also sweeps the WORKSPACE this script lives in (its primary clones and every
 #   worktree nested under it), exactly as if it were passed as --path. AIWORKS_GC_ROOT overrides
@@ -70,7 +74,7 @@
 #   Scheduling — slack-dispatch sweeps its OWN worktrees (see its sweeper.py), but nothing
 #   collects the UI-Delete leftovers, which is the larger leak and has nothing to do with
 #   that service. Install a weekly job so it does not depend on remembering:
-#     --install-schedule    weekly `--orphans --artifacts` (macOS launchd; prints the cron
+#     --install-schedule    weekly `--orphans --artifacts --claude --caches --docker` (macOS launchd; prints the cron
 #                           line to add by hand on other platforms). Honours --idle-days.
 #     --uninstall-schedule  remove it
 #     --schedule-status     installed? when did it last run?
@@ -89,7 +93,7 @@ warn() { printf '    %s! %s%s\n' "$c_warn" "$*" "$c_off"; }
 die()  { printf '%serror: %s%s\n' "$c_err" "$*" "$c_off" >&2; exit 1; }
 
 # ── args ──────────────────────────────────────────────────────────────────────────
-DO_ORPHANS=0 DO_ARTIFACTS=0 DO_DISPATCH=0 DO_CACHES=0 DO_DOCKER=0 DO_CLAUDE=0 REPORT_ONLY=1
+DO_ORPHANS=0 DO_ARTIFACTS=0 DO_DISPATCH=0 DO_CACHES=0 DO_DOCKER=0 DO_CLAUDE=0 DO_VOLUMES=0 REPORT_ONLY=1
 EXTRA_PATHS=()
 DRY=0 FORCE=0 IDLE_DAYS=3 TTL_DAYS=7 PROJECT= SCCACHE=0 IDLE_SET=0 SCHEDULE=
 usage() { sed -n '2,/^set -uo/p' "$0" | sed 's/^# \{0,1\}//; s/^#//' | sed '$d'; }
@@ -101,6 +105,7 @@ while [[ $# -gt 0 ]]; do
     --caches)    DO_CACHES=1;   REPORT_ONLY=0; shift ;;
     --docker)    DO_DOCKER=1;   REPORT_ONLY=0; shift ;;
     --claude)    DO_CLAUDE=1;   REPORT_ONLY=0; shift ;;
+    --volumes)   DO_VOLUMES=1;  REPORT_ONLY=0; shift ;;
     --all)       DO_ORPHANS=1; DO_ARTIFACTS=1; DO_DISPATCH=1; DO_CACHES=1; DO_DOCKER=1; DO_CLAUDE=1; REPORT_ONLY=0; shift ;;
     --path)      EXTRA_PATHS+=("${2:?--path needs a directory}"); DO_ARTIFACTS=1; REPORT_ONLY=0; shift 2 ;;
     --project)   PROJECT="${2:?--project needs a name}"; shift 2 ;;
@@ -316,14 +321,25 @@ clear_host_caches() {
   if [[ -d "$HOME/.cache/puppeteer" ]]; then
     n=1; clear_cache "puppeteer browsers" "$HOME/.cache/puppeteer" rm -rf "$HOME/.cache/puppeteer"
   fi
+  if command -v brew >/dev/null 2>&1; then
+    n=1; clear_cache "Homebrew downloads + old versions" "$(brew --cache 2>/dev/null)" brew cleanup --prune=all -s
+  fi
+  local dd="$HOME/Library/Developer/Xcode/DerivedData"
+  if [[ -d "$dd" ]]; then
+    n=1
+    # Xcode's own lock is the app being open: deleting under a running build corrupts it.
+    if pgrep -x Xcode >/dev/null 2>&1; then warn "skip  Xcode DerivedData  — Xcode is running (quit it, re-run)"
+    else clear_cache "Xcode DerivedData" "$dd" rm -rf "$dd"; fi
+  fi
   [[ "$n" -eq 0 ]] && info "no known caches present"
   return 0
 }
 
 # ── docker (--docker) ─────────────────────────────────────────────────────────────
-# The SAFE subset only: build cache and dangling (untagged) images, both rebuilt or re-pulled
-# on demand. Tagged images, containers and volumes are never touched — a volume is where a
-# local database lives. The aggressive forms are listed by further_hints, for a human to run.
+# Everything docker can rebuild or re-pull: the build cache, every image no container uses, and
+# unattached build-cache volumes. Containers are never touched, and neither is anything one of
+# them — running OR stopped — references. A volume that is not a build cache is where a local
+# database lives: only the explicit --volumes takes it, never --all.
 docker_kb() {  # docker's decimal size string ("48.79GB") -> KiB
   awk -v s="$1" 'BEGIN{ n = s + 0; u = s; sub(/^[0-9.]+/, "", u)
     m = (u == "TB") ? 1e12 : (u == "GB") ? 1e9 : (u == "MB") ? 1e6 : (u == "kB") ? 1e3 : 1
@@ -334,63 +350,63 @@ docker_kb() {  # docker's decimal size string ("48.79GB") -> KiB
 # both required: no container — running OR stopped — references it (Links == 0), and its name
 # says build cache. A database volume matches neither name, so it is out of reach by
 # construction, and `docker volume rm` (never -f) is a third guard: docker itself refuses a
-# volume in use. Emits "name<TAB>size" per volume.
-cache_volumes() {
-  local name size
+# volume in use. Emits "name<TAB>size" per volume. $1 = cache (those) | other (the unattached rest).
+unattached_volumes() {
+  local want="$1" name size kind
   while IFS=$'\t' read -r name size; do
     case "$name" in
-      *target*|*cargo-home*|*cargo_home*|*cargo-registry*|*cargo-cache*|*sccache*|*node_modules*|*build-cache*)
-        printf '%s\t%s\n' "$name" "$size" ;;
+      *target*|*cargo-home*|*cargo_home*|*cargo-registry*|*cargo-cache*|*sccache*|*node_modules*|*build-cache*) kind=cache ;;
+      *) kind=other ;;
     esac
+    [[ "$kind" == "$want" ]] && printf '%s\t%s\n' "$name" "$size"
   done < <(docker system df -v --format '{{json .Volumes}}' 2>/dev/null \
              | jq -r '.[]? | select((.Links | tostring) == "0") | [.Name, .Size] | @tsv' 2>/dev/null)
 }
 
-clear_cache_volumes() {
-  local name size kb n=0 freed=0
+clear_volumes() {  # $1 = cache | other
+  local kind="$1" name size kb n=0 freed=0
   while IFS=$'\t' read -r name size; do
     [[ -n "$name" ]] || continue
     n=1; kb="$(docker_kb "$size")"
+    # The bare report shows the non-cache volumes but keeps them out of the reclaimable total:
+    # that total is what --all frees, and --all never takes them.
+    if [[ "$kind" == other && "$DO_VOLUMES" -eq 0 ]]; then
+      info "kept  volume $name  ($(human "$kb"))  — not a build cache; \`aiworks gc --volumes\` removes it"; continue
+    fi
     if [[ "$DRY" -eq 1 ]]; then
       info "would remove  volume $name  ($(human "$kb"))"; FREED_KB=$((FREED_KB + kb)); continue
     fi
     if docker volume rm "$name" >/dev/null 2>&1; then
       ok "removed  volume $name  ($(human "$kb"))"; FREED_KB=$((FREED_KB + kb)); freed=1
     else warn "skip  volume $name  — docker refused (in use?)"; fi
-  done < <(cache_volumes)
-  [[ "$n" -eq 0 ]] && info "no unattached build-cache volumes"
+  done < <(unattached_volumes "$kind")
+  [[ "$n" -eq 0 && "$kind" == cache ]] && info "no unattached build-cache volumes"
+  [[ "$n" -eq 0 && "$kind" == other && "$DO_VOLUMES" -eq 1 ]] && info "no other unattached volumes"
   [[ "$freed" -eq 1 && "$(uname -s)" == "Darwin" ]] && info "${c_dim}restart Docker Desktop to hand the freed space back to macOS (its VM disk shrinks on restart)${c_off}"
   return 0
 }
 
 clear_docker() {
-  step "Docker — build cache · dangling images · unattached build-cache volumes (never a database volume)"
+  step "Docker — build cache · unused images · unattached volumes"
   command -v docker >/dev/null 2>&1 || { info "docker not installed"; return 0; }
   docker info >/dev/null 2>&1 || { warn "skip  docker — the daemon is not running (start Docker Desktop, re-run)"; return 0; }
-  if [[ "$DRY" -eq 1 ]]; then
-    docker system df 2>/dev/null | sed 's/^/    /'
-    info "would run: docker builder prune -f  ·  docker image prune -f"
-    clear_cache_volumes
-    return 0
-  fi
   local out
-  if out="$(docker builder prune -f 2>&1)"; then ok "build cache: $(tail -1 <<<"$out")"
-  else warn "skip  docker builder prune — $(tail -1 <<<"$out")"; fi
-  if out="$(docker image prune -f 2>&1)"; then ok "dangling images: $(tail -1 <<<"$out")"
-  else warn "skip  docker image prune — $(tail -1 <<<"$out")"; fi
-  clear_cache_volumes
-}
-
-# Printed after the caches/docker sections: the cleanups that are NOT automatic because each
-# deletes something a person may want. Information only — this script never runs them.
-further_hints() {
-  step "Going further — manual, each deletes something you may want"
-  info "docker system prune -a        every image not used by a running container (re-pulled on next up)"
-  info "docker volume prune           the REMAINING unused volumes. Local databases live here: check \`docker volume ls\` first"
-  info "brew cleanup --prune=all -s   old Homebrew downloads and versions"
-  info "aiworks gc --path DIR         idle target/ + node_modules in checkouts outside this workspace"
-  info "rm -rf ~/Library/Developer/Xcode/DerivedData     Xcode build products (macOS)"
-  info "ncdu -x ~                     find what is actually big (brew install ncdu)"
+  if [[ "$DO_DOCKER" -eq 1 ]]; then
+    if [[ "$DRY" -eq 1 ]]; then
+      docker system df 2>/dev/null | sed 's/^/    /'
+      info "would run: docker builder prune -f  ·  docker image prune -a -f"
+    else
+      if out="$(docker builder prune -f 2>&1)"; then ok "build cache: $(tail -1 <<<"$out")"
+      else warn "skip  docker builder prune — $(tail -1 <<<"$out")"; fi
+      # -a: every image no container references, tagged or not. A stopped container still
+      # counts as a reference, so nothing a `docker start` needs is taken.
+      if out="$(docker image prune -a -f 2>&1)"; then ok "unused images: $(tail -1 <<<"$out")"
+      else warn "skip  docker image prune — $(tail -1 <<<"$out")"; fi
+    fi
+    clear_volumes cache
+  fi
+  [[ "$DO_VOLUMES" -eq 1 || "$REPORT_ONLY" -eq 1 ]] && clear_volumes other
+  return 0
 }
 
 # ── sccache (opt-in, one-time host setup) ─────────────────────────────────────────
@@ -425,7 +441,8 @@ enable_sccache() {
 # The UI-Delete leftovers are the bigger leak and have nothing to do with that service, so
 # they get a host-level job instead of being bolted onto the dispatcher.
 #
-# The scheduled run is `--orphans --artifacts` and defaults to a MORE conservative idle
+# The scheduled run is everything in --all except --dispatch (the dispatcher sweeps its own),
+# so the weekly job alone keeps the disk in check. --volumes is never scheduled. It defaults to a MORE conservative idle
 # threshold than the interactive default: unattended, wiping a target/ someone returns to
 # on Monday costs a long rebuild, so a week of silence is the bar rather than three days.
 SCHED_LABEL="dev.aiworks.gc"
@@ -449,6 +466,9 @@ write_plist() {  # $1 = destination path, $2 = idle days
     <string>$self</string>
     <string>--orphans</string>
     <string>--artifacts</string>
+    <string>--claude</string>
+    <string>--caches</string>
+    <string>--docker</string>
     <string>--idle-days</string><string>$2</string>
   </array>
   <!-- Weekly, Sunday 03:00. If the machine is asleep then, launchd runs it on wake. -->
@@ -474,7 +494,7 @@ PLIST
 
 cron_line() {
   local self; self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
-  printf '0 3 * * 0 %s --orphans --artifacts --idle-days %s >> %s 2>&1\n' "$self" "$1" "$SCHED_LOG"
+  printf '0 3 * * 0 %s --orphans --artifacts --claude --caches --docker --idle-days %s >> %s 2>&1\n' "$self" "$1" "$SCHED_LOG"
 }
 
 install_schedule() {
@@ -488,7 +508,7 @@ install_schedule() {
   if [[ "$DRY" -eq 1 ]]; then
     info "would write  $SCHED_PLIST"
     info "would run    launchctl bootstrap gui/$UID $SCHED_PLIST"
-    info "schedule     Sundays 03:00 — --orphans --artifacts --idle-days $idle"
+    info "schedule     Sundays 03:00 — --orphans --artifacts --claude --caches --docker --idle-days $idle"
     return 0
   fi
   write_plist "$SCHED_PLIST" "$idle"
@@ -500,7 +520,7 @@ install_schedule() {
       || die "could not load $SCHED_PLIST — load it yourself with: launchctl bootstrap gui/$UID $SCHED_PLIST"
   fi
   ok "installed  $SCHED_PLIST"
-  info "runs Sundays 03:00 — --orphans --artifacts --idle-days $idle"
+  info "runs Sundays 03:00 — --orphans --artifacts --claude --caches --docker --idle-days $idle"
   info "log: $SCHED_LOG   ·   remove with: aiworks gc --uninstall-schedule"
   info "${c_dim}dispatch worktrees are swept by slack-dispatch itself, not by this job${c_off}"
 }
@@ -544,7 +564,6 @@ summary() {
   else
     ok "reclaimed: $(human "$FREED_KB")"
   fi
-  [[ "$DO_CACHES$DO_DOCKER" != "00" ]] && further_hints
   return 0
 }
 
@@ -559,12 +578,12 @@ command -v jq >/dev/null 2>&1 || die "jq is required (brew install jq)"
 
 if [[ "$SCCACHE" -eq 1 ]]; then
   enable_sccache
-  [[ "$DO_ORPHANS$DO_ARTIFACTS$DO_DISPATCH$DO_CACHES$DO_DOCKER$DO_CLAUDE" == "000000" ]] && exit 0
+  [[ "$DO_ORPHANS$DO_ARTIFACTS$DO_DISPATCH$DO_CACHES$DO_DOCKER$DO_CLAUDE$DO_VOLUMES" == "0000000" ]] && exit 0
 fi
 
 [[ "$DO_CACHES" -eq 1 ]] && clear_host_caches
-[[ "$DO_DOCKER" -eq 1 ]] && clear_docker
-if [[ "$DO_CACHES$DO_DOCKER" != "00" && "$DO_ORPHANS$DO_ARTIFACTS$DO_DISPATCH$DO_CLAUDE" == "0000" ]]; then summary; exit 0; fi
+[[ "$DO_DOCKER$DO_VOLUMES" != "00" ]] && clear_docker
+if [[ "$DO_CACHES$DO_DOCKER$DO_VOLUMES" != "000" && "$DO_ORPHANS$DO_ARTIFACTS$DO_DISPATCH$DO_CLAUDE" == "0000" ]]; then summary; exit 0; fi
 
 command -v paradev >/dev/null 2>&1 || die "the 'paradev' CLI is not on PATH — this GC reads the live workspace list from it and refuses to guess"
 [[ -d "$WT_ROOT" ]] || { ok "no $WT_ROOT — nothing to collect"; exit 0; }
