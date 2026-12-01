@@ -24,6 +24,9 @@ pass() { PASS=$((PASS+1)); printf '  %s✓%s %s\n' "$c_ok" "$c_off" "$1"; }
 fail() { FAIL=$((FAIL+1)); printf '  %s✗%s %s\n' "$c_err" "$c_off" "$1"; }
 check() { if [[ "$2" == "$3" ]]; then pass "$1"; else fail "$1  (want '$3', got '$2')"; fi; }
 
+# Hermetic: without this the GC would also sweep the real workspace this script lives in.
+export AIWORKS_GC_ROOT=""
+
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"; kill %1 2>/dev/null' EXIT
 
 # ── source the predicates under test ─────────────────────────────────────────────
@@ -121,6 +124,45 @@ out="$(PATH="$TMP/bin:$PATH" SUPERSET_HOME_DIR="$TMP/home/.paradev" bash "$GC" -
 grep -q "nothing to clear under $D/empty" <<<"$out" && r=said || r=silent
 check "a root that yields nothing says so instead of staying silent" "$r" "said"
 
+# ── the workspace is an implicit --path root ─────────────────────────────────────
+echo "── --artifacts sweeps the workspace itself"
+W="$TMP/ws"; mkdir -p "$W/svc/target" "$W/.claude/worktrees"
+touch "$W/svc/Cargo.toml" "$W/svc/target/x"
+find "$W" -exec touch -t 202001010000 {} +
+out="$(PATH="$TMP/bin:$PATH" AIWORKS_GC_ROOT="$W" SUPERSET_HOME_DIR="$TMP/home/.paradev" bash "$GC" --artifacts 2>&1)"
+[[ "$VERBOSE" -eq 1 ]] && printf '%s\n' "$out" | sed 's/^/      /'
+[[ -d "$W/svc/target" ]] && r=present || r=gone
+check "a primary clone's idle target/ is cleared with no --path" "$r" "gone"
+
+# ── --claude: Claude Code worktrees ──────────────────────────────────────────────
+echo "── --claude reaps idle Claude Code worktrees"
+git init -q "$W" && git -C "$W" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+for n in idle dirty fresh busy; do git -C "$W" worktree add -q -b "wt-$n" "$W/.claude/worktrees/$n" 2>/dev/null; done
+echo x > "$W/.claude/worktrees/dirty/uncommitted"
+git -C "$W" worktree lock "$W/.claude/worktrees/idle"
+find "$W/.claude/worktrees/idle" "$W/.claude/worktrees/dirty" "$W/.claude/worktrees/busy" -exec touch -t 202001010000 {} +
+( cd "$W/.claude/worktrees/busy" && sleep 60 ) &
+sleep 1
+run_claude() { PATH="$TMP/bin:$PATH" AIWORKS_GC_ROOT="$W" SUPERSET_HOME_DIR="$TMP/home/.paradev" bash "$GC" --claude "$@" 2>&1; }
+run_claude -n >/dev/null
+[[ -d "$W/.claude/worktrees/idle" ]] && r=present || r=gone
+check "--claude -n removes nothing" "$r" "present"
+out="$(run_claude)"
+[[ "$VERBOSE" -eq 1 ]] && printf '%s\n' "$out" | sed 's/^/      /'
+[[ -d "$W/.claude/worktrees/idle" ]] && r=present || r=gone
+check "an idle, clean worktree is removed (stale lock included)" "$r" "gone"
+git -C "$W" worktree list | grep -q '/idle ' && r=registered || r=pruned
+check "its git registration is gone too" "$r" "pruned"
+[[ -d "$W/.claude/worktrees/dirty" ]] && r=present || r=gone
+check "a worktree with uncommitted work is KEPT" "$r" "present"
+[[ -d "$W/.claude/worktrees/fresh" ]] && r=present || r=gone
+check "a worktree touched inside the TTL is KEPT" "$r" "present"
+out="$(run_claude --force)"
+[[ -d "$W/.claude/worktrees/busy" ]] && r=present || r=gone
+check "a worktree with a process inside survives --force" "$r" "present"
+[[ -d "$W/.claude/worktrees/dirty" ]] && r=present || r=gone
+check "--force does remove the dirty one" "$r" "gone"
+
 # ── --caches: host tool caches ───────────────────────────────────────────────────
 echo "── --caches"
 
@@ -169,7 +211,12 @@ echo "── --docker"
 cat > "$TMP/bin/docker" <<EOF
 #!/usr/bin/env bash
 [[ "\$1" == info ]] && { [[ -n "\${DOCKER_DOWN:-}" ]] && exit 1; exit 0; }
-[[ "\$1 \$2" == "system df" ]] && { echo "TYPE TOTAL"; exit 0; }
+if [[ "\$1 \$2" == "system df" ]]; then
+  [[ " \$* " == *" -v "* ]] || { echo "TYPE TOTAL"; exit 0; }
+  # a build cache nobody mounts · a database nobody mounts · a build cache a container holds
+  echo '[{"Name":"svc_target","Links":"0","Size":"2GB"},{"Name":"test_db_shard-1","Links":"0","Size":"300MB"},{"Name":"live_target","Links":"1","Size":"1GB"}]'
+  exit 0
+fi
 echo "docker \$*" >> "$CALLS"
 echo "Total:  0B"
 exit 0
@@ -178,9 +225,13 @@ chmod +x "$TMP/bin/docker"
 run_docker() { PATH="$TMP/bin:$PATH" HOME="$TMP/home" SUPERSET_HOME_DIR="$TMP/home/.paradev" bash "$GC" --docker "$@" 2>&1; }
 
 : > "$CALLS"
-run_docker -n >/dev/null
+out="$(run_docker -n)"
 [[ -s "$CALLS" ]] && r=ran || r=idle
 check "--docker -n prunes nothing" "$r" "idle"
+grep -q 'would remove  volume svc_target' <<<"$out" && r=yes || r=no
+check "--docker -n reports the unattached build-cache volume" "$r" "yes"
+grep -q 'reclaimable: 1.9 GiB' <<<"$out" && r=yes || r=no
+check "its size counts toward the reclaimable total" "$r" "yes"
 
 : > "$CALLS"
 out="$(run_docker)"
@@ -189,9 +240,15 @@ grep -q '^docker builder prune -f$' "$CALLS" && r=yes || r=no
 check "build cache is pruned" "$r" "yes"
 grep -q '^docker image prune -f$' "$CALLS" && r=yes || r=no
 check "dangling images are pruned" "$r" "yes"
-# Safe subset: no volume prune, no -a (that would take tagged images with it).
-grep -q -E 'volume|system prune| -a' "$CALLS" && r=reached || r=safe
-check "volumes and tagged images are never touched" "$r" "safe"
+grep -q '^docker volume rm svc_target$' "$CALLS" && r=yes || r=no
+check "an unattached build-cache volume is removed" "$r" "yes"
+grep -q 'test_db' "$CALLS" && r=reached || r=safe
+check "an unattached DATABASE volume is never touched" "$r" "safe"
+grep -q 'live_target' "$CALLS" && r=reached || r=safe
+check "a build-cache volume a container references is never touched" "$r" "safe"
+# Safe subset: no volume prune, no forced rm, no -a (that would take tagged images with it).
+grep -q -E 'volume prune|system prune| -a| -f .*volume|volume rm -f' "$CALLS" && r=reached || r=safe
+check "no blanket volume prune, no forced rm, no tagged images" "$r" "safe"
 grep -q 'docker volume prune' <<<"$out" && r=yes || r=no
 check "the further-cleaning hints are printed" "$r" "yes"
 
