@@ -1,5 +1,10 @@
 # ofb-platform — mani projects. path is relative to THIS file dir (mani.d/), so ../agent-db resolves under the workspace root.
 projects:
+  partition-purging-batch:
+    desc: "A Rust batch job that purges the old partitions from the database and prepares the new partitions for the next slot(daily/weekly/monthly)."
+    url: git@gitlab.com:bluepicode/ofb/partition-purging-batch.git
+    path: ../partition-purging-batch
+    tags: [ofb-platform, rust]
   partner-service:
     desc: "The Partner Program service, split out of agent-webservice (HTTP only, served under /partner/*). Reads MAD and the shards with agent-db as the schema owner, and accepts the back-office token agent-webservice issues."
     url: git@gitlab.com:bluepicode/ofb/partner-service.git

@@ -164,7 +164,7 @@ const REPOS = {
     distribute: null,
   },
   'turnover-commission-batch': {
-    path: 'turnover-commission-batch', kind: 'backend',
+    path: 'turnover-commission-batch', kind: 'cronjob',
     base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
@@ -264,7 +264,7 @@ const REPOS = {
     distribute: null,
   },
   'commission-batch': {
-    path: 'commission-batch', kind: 'backend',
+    path: 'commission-batch', kind: 'cronjob',
     base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
@@ -291,7 +291,7 @@ const REPOS = {
     distribute: null,
   },
   'cashback-batch': {
-    path: 'cashback-batch', kind: 'backend',
+    path: 'cashback-batch', kind: 'cronjob',
     base: { feature: 'develop', fix: 'develop' },
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
@@ -369,6 +369,15 @@ const REPOS = {
     plan: 'development-planner', build: 'developer', review: 'code-reviewer',
     guard: true, perf: true,
     green: '<unit + integration tests>',
+    guardianFocus: 'secrets, data-protection',
+    distribute: null,
+  },
+  'partition-purging-batch': {
+    path: 'partition-purging-batch', kind: 'cronjob',
+    base: { feature: 'develop', fix: 'develop' },
+    plan: 'development-planner', build: 'developer', review: 'code-reviewer',
+    guard: true, perf: true,
+    green: 'unit tests + integration tests passed successfully',
     guardianFocus: 'secrets, data-protection',
     distribute: null,
   },

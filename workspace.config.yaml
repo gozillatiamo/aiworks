@@ -193,7 +193,7 @@ products:
         fix_base: develop
 
       - url: git@gitlab.com:bluepicode/ofb/turnover-commission-batch.git
-        kind: backend
+        kind: cronjob
         desc: A Rust batch job that closes each turnover-commission round — reads the daily player turnover accumulator, computes the multi-level referral commission per player, and rolls it up into the claimable summary.
         lang: rust
         green: "unit tests + integration tests passed successfully"
@@ -274,7 +274,7 @@ products:
         known_false_reds: "scripts/dev.sh test goes red with 'mock did not become ready' when port 3001 is already taken by an unrelated local server; check with lsof -nP -iTCP:3001 and re-run with DEV_PORT=<free port> before treating it as a real failure"
 
       - url: git@gitlab.com:bluepicode/ofb/commission-batch.git
-        kind: backend
+        kind: cronjob
         desc: Monthly Rust batch job that calculates agency commission and posts a summary to Slack (prod-gated).
         lang: rust
         green: "unit tests + integration tests passed successfully"
@@ -297,7 +297,7 @@ products:
         fix_base: main
 
       - url: git@gitlab.com:bluepicode/ofb/cashback-batch.git
-        kind: backend
+        kind: cronjob
         desc: A Rust batch job(cronjob) to calculate the cashback from promotion to player.
         lang: rust
         green: "unit tests + integration tests passed successfully"
@@ -358,4 +358,11 @@ products:
         kind: script
         desc: The developer scripts that use for troubleshooting on production(and usable for staging and local). It's variants of scripts for different purposes like postgres queries, and shell scripts to generate curl commands, and might add more in the future.
         lang: shell
+        guardian_focus: "secrets, data-protection"
+
+      - url: git@gitlab.com:bluepicode/ofb/partition-purging-batch.git
+        kind: cronjob
+        desc: A Rust batch job that purges the old partitions from the database and prepares the new partitions for the next slot(daily/weekly/monthly).
+        lang: rust
+        green: "unit tests + integration tests passed successfully"
         guardian_focus: "secrets, data-protection"

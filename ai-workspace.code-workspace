@@ -103,6 +103,10 @@
     {
       "name": "dev-script",
       "path": "dev-script"
+    },
+    {
+      "name": "partition-purging-batch",
+      "path": "partition-purging-batch"
     }
   ],
   "settings": {

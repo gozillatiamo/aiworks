@@ -575,7 +575,7 @@
       "scopes": [
         "ofb-backoffice-cypress/cypress/e2e/**"
       ],
-      "sha256": "9cd92623da489a11d3693f049b41d888dae2e64f6c830ec3b31d36f1d4dae7b9",
+      "sha256": "e8e288a6c2c7d9051537b9004b177db6e3fd1d406577a5cd57d065b652e32621",
       "source": "ofb-backoffice-cypress/.claude/rules/code_standards/writing-specs.md"
     },
     {
@@ -589,7 +589,7 @@
       "scopes": [
         "ofb-backoffice-cypress/cypress/**"
       ],
-      "sha256": "6cd14c5d01e0f62572388e6eabcff045527d7c5794bc0e36552cb27b43b203e6",
+      "sha256": "078aa75c940a7f9a635c7bffdf9d0bfbda165bb768284805adb4f1272eca9674",
       "source": "ofb-backoffice-cypress/.claude/rules/environments-and-auth.md"
     },
     {
@@ -805,7 +805,7 @@
     },
     {
       "scopes": [],
-      "sha256": "fd86a36f4dd84eabff092e6da41715ff87fc332a9754eea0b1da92daf82cf7a5",
+      "sha256": "50dea7ef25fe0bc57e2e25c991aaf951f2d41416665aafda7b66a974b8fd0d4f",
       "source": "campaign-sub/.claude/rules/architecture.md"
     },
     {
@@ -975,6 +975,21 @@
     },
     {
       "scopes": [
+        "partner-service/src/**"
+      ],
+      "sha256": "762b9f264ee2fb3c45c927fcdb0057f4af22097c9a530e88f436b2ce369c349c",
+      "source": "partner-service/.claude/rules/coding_standards/standards.md"
+    },
+    {
+      "scopes": [
+        "partner-service/src/tests/**",
+        "partner-service/**/*_test.rs"
+      ],
+      "sha256": "713fd20a74725b3b5b144069fc8c92f81c68c3d1baa8551fa2312ea94e102224",
+      "source": "partner-service/.claude/rules/coding_standards/tests.md"
+    },
+    {
+      "scopes": [
         "dev-script/src/**"
       ],
       "sha256": "762b9f264ee2fb3c45c927fcdb0057f4af22097c9a530e88f436b2ce369c349c",
@@ -1009,6 +1024,21 @@
       ],
       "sha256": "8f03e4d3349d9e7d47ff3c8a08848d38995101d489f722eedf4adf8b5c6696bd",
       "source": "dev-script/.claude/rules/retry-amb-callback.md"
+    },
+    {
+      "scopes": [
+        "partition-purging-batch/src/**"
+      ],
+      "sha256": "762b9f264ee2fb3c45c927fcdb0057f4af22097c9a530e88f436b2ce369c349c",
+      "source": "partition-purging-batch/.claude/rules/coding_standards/standards.md"
+    },
+    {
+      "scopes": [
+        "partition-purging-batch/src/tests/**",
+        "partition-purging-batch/**/*_test.rs"
+      ],
+      "sha256": "713fd20a74725b3b5b144069fc8c92f81c68c3d1baa8551fa2312ea94e102224",
+      "source": "partition-purging-batch/.claude/rules/coding_standards/tests.md"
     }
   ]
 }
