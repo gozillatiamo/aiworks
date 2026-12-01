@@ -102,6 +102,7 @@
     }
   ],
   "settings": {
+    "json.schemaDownload.enable": true,
     "git.autoRepositoryDetection": true,
     "git.repositoryScanMaxDepth": 3,
     "search.useIgnoreFiles": false,
