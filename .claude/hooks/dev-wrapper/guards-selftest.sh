@@ -251,6 +251,9 @@ t "empty prompt ignored"              0 pretool-agent-brief-guard.sh "$(ja devel
 t "qa-planner told to open MR blocked" 2 pretool-agent-brief-guard.sh "$(ja qa-planner 'Design the BDD plan, then open a merge request for it.')"
 t "qa-planner told to merge blocked"   2 pretool-agent-brief-guard.sh "$(ja qa-planner 'Once the suite is green, merge the PR yourself.')"
 t "qa-planner clean brief allowed"     0 pretool-agent-brief-guard.sh "$(ja qa-planner 'Plan the tests for APP-1 in the e2e repo; publish onto the ticket and hand off to qa-runner.')"
+# "pr" inside a word (create_parent ... p_premake, provider) is not a PR; matched case-insensitively
+# it once blocked a plan-only brief about pg_partman.
+t "create_parent beside premake is not a PR"  0 pretool-agent-brief-guard.sh "$(ja development-planner 'Read how partman create_parent sets p_premake 30 and plan the partition index.')"
 # qa-runner DOES own the MR, so the same instruction must pass for it.
 t "qa-runner told to merge allowed"    0 pretool-agent-brief-guard.sh "$(ja qa-runner 'Implement the suite, then open and merge the PR once green.')"
 
