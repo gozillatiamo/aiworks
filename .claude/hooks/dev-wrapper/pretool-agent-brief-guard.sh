@@ -81,7 +81,7 @@ granted() {
 # --------------------------------------------- 1. PR/MR work without the grant
 if [ -n "$agent" ] && [ -f "$root/.claude/agents/$agent.md" ]; then
   if ! grep -qE 'Bash\(\*?scripts/vcs' "$root/.claude/agents/$agent.md"; then
-    if printf '%s' "$prompt" | grep -qiE '(open|create|raise|submit)[^.]{0,30}(PR|MR|pull[- ]request|merge[- ]request)|(squash[- ])?merge (it|the (PR|MR|branch))'; then
+    if printf '%s' "$prompt" | grep -qiE '\b(open|create|raise|submit)\b[^.]{0,30}(\b(PR|MR)\b|pull[- ]request|merge[- ]request)|(squash[- ])?merge (it|the (PR|MR|branch))'; then
       {
         echo "⛔ Blocked: this brief orders PR/MR work that '$agent' is not granted."
         echo
