@@ -545,6 +545,32 @@ t "agent-context never blocks"      0 pretool-agent-context.sh "$(ja general-pur
 t "agent-context on empty prompt"   0 pretool-agent-context.sh "$(ja general-purpose '')"
 has "unknown agent type treated as def-less" yes "$(ac th no-such-agent 'Find X.')" 'CAVEMAN_DIRECTIVE'
 
+echo "== display_timezone: the zone rides beside the language, UTC adds nothing =="
+mkdir -p "$TMP/tz" "$TMP/tzl" "$TMP/tzbad"
+printf 'language: en\ndisplay_timezone: Asia/Bangkok\n' > "$TMP/tz/workspace.config.yaml"
+printf 'language: en\ndisplay_timezone: Asia/Bangkok\n' > "$TMP/tzl/workspace.config.yaml"
+printf 'display_timezone: UTC\n' > "$TMP/tzl/workspace.config.local.yaml"   # personal override WINS
+printf 'language: en\ndisplay_timezone: ;rm\n' > "$TMP/tzbad/workspace.config.yaml"
+out=$(ac tz general-purpose 'Find X.')
+has "tz: spawn gets the directive"      yes "$out" 'TIMEZONE_DIRECTIVE — DISPLAY TIMEZONE = Asia/Bangkok'
+has "tz: example names the city"        yes "$out" '"14:30 Bangkok (07:30 UTC)"'
+has "tz: original brief kept intact"    yes "$out" 'Find X.'
+has "tz: en root has no directive"      no  "$(ac en general-purpose 'Find X.')" 'TIMEZONE_DIRECTIVE'
+has "tz: local UTC overrides shared"    no  "$(ac tzl general-purpose 'Find X.')" 'TIMEZONE_DIRECTIVE'
+has "tz: garbage value ignored"         no  "$(ac tzbad general-purpose 'Find X.')" 'TIMEZONE_DIRECTIVE'
+out=$(ac tz general-purpose 'X TIMEZONE_DIRECTIVE — already here')
+has "tz: not doubled"                   no  "$out" 'DISPLAY TIMEZONE = Asia/Bangkok'
+rl() { # rl <root> <event-json> -> additionalContext of resolve-language.sh
+  printf '%s' "$2" | CLAUDE_PROJECT_DIR="$TMP/$1" "$H/../resolve-language.sh" 2>/dev/null \
+  | jq -r '.hookSpecificOutput.additionalContext // ""' 2>/dev/null
+}
+has "tz: session start carries the zone" yes "$(rl tz '')" 'DISPLAY TIMEZONE = Asia/Bangkok'
+has "tz: each turn carries the zone"     yes "$(rl tz '{"hook_event_name":"UserPromptSubmit"}')" '[timezone: Asia/Bangkok]'
+has "tz: UTC session start silent"       no  "$(rl en '')" 'TIMEZONE'
+has "tz: UTC turn silent"                no  "$(rl en '{"hook_event_name":"UserPromptSubmit"}')" 'timezone'
+has "tz: local UTC beats shared (start)" no  "$(rl tzl '')" 'TIMEZONE'
+has "tz: garbage value silent"           no  "$(rl tzbad '')" 'TIMEZONE'
+
 echo "== pretool-agent-context: ponytail carve-outs reach the code-shaping agents only =="
 # The LADDER is the ponytail plugin's own SubagentStart injection and is not this hook's job.
 # What is asserted here is the workspace half: who gets the carve-outs, and who must not.
