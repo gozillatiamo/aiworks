@@ -46,6 +46,8 @@ SCRIPT="$DIR/aiworks-doctor.sh"
 pass=0 fail=0 skip=0
 T="$(mktemp -d "${TMPDIR:-/tmp}/aiworks-doctor-selftest.XXXXXX")"
 trap 'rm -rf "$T"' EXIT
+# The machine's own auto-mode context must not leak a finding into cases that count them.
+export CLAUDE_CONFIG_DIR="$T/no-claude-config"
 
 ok()    { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad()   { fail=$((fail+1)); printf '  FAIL %s\n        %s\n' "$1" "${2:-}"; }
@@ -149,9 +151,11 @@ stage() {  # stage <fixture-dir> — prints the staged script's dir
   mkdir -p "$w/scripts/harnesses"
   cp "$SCRIPT" "$w/scripts/aiworks-doctor.sh"
   cp "$ROOT/scripts/aiworks-harnesses.sh" "$w/scripts/"
+  cp "$ROOT/scripts/automode-worktree-check.sh" "$w/scripts/" 2>/dev/null
   cp "$ROOT/scripts/harnesses/config.py" "$ROOT/scripts/harnesses/registry.json" "$w/scripts/harnesses/"
   chmod +x "$w/scripts/aiworks-harnesses.sh"
   chmod +x "$w/scripts/aiworks-doctor.sh"
+  chmod +x "$w/scripts/automode-worktree-check.sh" 2>/dev/null
 }
 
 printf '\naiworks-doctor selftest\n\n'
@@ -862,6 +866,65 @@ OUT="$("$W/scripts/aiworks-doctor.sh" --only disk --deep --fix -n 2>&1)"
 PLAN_SEC="$(printf '%s\n' "$OUT" | sed -n '/will run, in order/,/needs you/p')"
 ck "a partly removable set still runs gc"   "./aiworks gc --orphans --artifacts" "$PLAN_SEC"
 ck "…and says how many it will refuse"      "1 of them gc will refuse"           "$OUT"
+
+# ── 26 · an auto-mode context that does not name the worktree home ────────────────
+# The platform's worktree home moved (~/.superset -> ~/.paradev). A hand-written auto-mode context
+# in the personal settings can still name the old root, which fences every new session out of its
+# own working directory. The doctor says so, as advice only: it never edits a personal permission
+# policy, and never prints the policy's prose — only the path tokens it extracted.
+if ! command -v jq >/dev/null 2>&1; then
+  skipc "auto-mode worktree root checks (need jq)"
+else
+  W="$T/automode"; make_ws "$W"; stage "$W"
+  FH="$T/amhome"; mkdir -p "$FH/.claude"
+  mk_am() { jq -n --arg t "$1" '{autoMode:{environment:[$t]}}' > "$FH/.claude/settings.json"; }
+  run_am() {  # AMH overrides the platform home; empty means the default (~/.paradev)
+    ( unset SUPERSET_HOME_DIR; [[ -n "${AMH:-}" ]] && export SUPERSET_HOME_DIR="$AMH"
+      HOME="$FH" CLAUDE_CONFIG_DIR="$FH/.claude" "$W/scripts/aiworks-doctor.sh" --only agent-cfg -v "$@" 2>&1 )
+  }
+  AMH=""
+  mk_am "Allow only $FH/projects and ~/.superset/worktrees. PROSE-MARKER-never-print"
+  OUT="$(run_am)"
+  ck "26a a stale root is named as a gap"        "does not name the worktree home" "$OUT"
+  ck "26a …naming the stale root"                "~/.superset/worktrees"           "$OUT"
+  ck "26a …and the expected one"                 "~/.paradev/worktrees"            "$OUT"
+  ck "26b prose is never printed"                "ABSENT:PROSE-MARKER-never-print" "$OUT"
+  ck "26b …paths show as ~/"                     "ABSENT:$FH"                      "$OUT"
+  JOUT="$(run_am --json)"
+  ck "26b --json carries no prose"               "ABSENT:PROSE-MARKER-never-print" "$JOUT"
+  ck "26b --json carries no home path"           "ABSENT:$FH"                      "$JOUT"
+  OUT="$(run_am --fix -n)"
+  MANUAL_SEC="$(printf '%s\n' "$OUT" | sed -n '/needs you/,$p')"
+  PLAN_SEC="$(printf '%s\n' "$OUT" | sed -n '/will run, in order/,/needs you/p')"
+  ck "26c the advice is queued for a person"     "see: add ~/.paradev/worktrees"   "$MANUAL_SEC"
+  ck "26c …never as a command to run"            "ABSENT:add ~/.paradev/worktrees" "$PLAN_SEC"
+  BEFORE="$(cksum < "$FH/.claude/settings.json")"
+  run_am --fix -y >/dev/null
+  ck "26d --fix -y never writes the settings"    "$BEFORE" "$(cksum < "$FH/.claude/settings.json")"
+  OUT="$(run_am --findings)"
+  ck "26k --findings carries the label"          "does not name the worktree home" "$OUT"
+
+  mk_am "trees: ~/projects and ~/.paradev/worktrees"
+  OUT="$(run_am)"
+  ck "26e a named home is covered"               "ABSENT:does not name"            "$OUT"
+  ck "26e …and reported as such"                 "auto-mode worktree root"         "$OUT"
+  mk_am "trees: ~/.paradev and ~/.superset/worktrees"
+  ck "26f an ancestor covers the home"           "ABSENT:does not name"            "$(run_am)"
+  AMH="$FH/custom"
+  mk_am "~/.paradev/worktrees"
+  ck "26g a moved platform home is honoured"     "does not name the worktree home" "$(run_am)"
+  mk_am "~/custom/worktrees"
+  ck "26g …and covered when named"               "ABSENT:does not name"            "$(run_am)"
+  AMH=""
+  mk_am "never read ~/.ssh"
+  ck "26h no worktrees root named: quiet"        "ABSENT:does not name"            "$(run_am)"
+  printf '{}\n' > "$FH/.claude/settings.json"
+  ck "26i no autoMode key: quiet"                "ABSENT:does not name"            "$(run_am)"
+  rm -f "$FH/.claude/settings.json"
+  ck "26i no settings file: quiet"               "ABSENT:does not name"            "$(run_am)"
+  mk_am "use ~/.paradev/worktrees."
+  ck "26j sentence punctuation is stripped"      "ABSENT:does not name"            "$(run_am)"
+fi
 
 # ── report ────────────────────────────────────────────────────────────────────────
 printf '\n  %d passed · %d failed · %d skipped\n\n' "$pass" "$fail" "$skip"
