@@ -123,6 +123,18 @@ Do not flag these.
   (`shard_2`), seen Oct 22/23, Nov 11/12 and Nov 19. Do not flag this CPU or this traffic alone. Still flag it
   when the load reaches another service, another shard (not `shard_2`) or another database instance, or when
   traffic comes from a site or players outside this set.
+- `/v1/ashx/*` on `agent-webservice` (added 2026-12-05, Night Watch thread request): the affiliate transfer
+  API, not a probe. The routes exist in `agent-webservice/src/routes/affiliate_route.rs` (`setScore.ashx`
+  deposit/withdraw, `account.ashx`, `common.ashx`, the report and query routes). A caller authenticates with
+  `authcode` + `sign` in the request, not a session, so `role=unknown` is expected here; about 6 to 30
+  `setScore.ashx` calls per day. Routine only when confirmed as legitimate use, so confirm before dropping
+  it: open one sample trace per caller, read the response body (`code: 0`; this API answers HTTP 200 even on
+  a refusal, so the status alone proves nothing) and match the `authcode` to an ACTIVE `site_affiliate` row.
+  Still flag: an `authcode` that matches no ACTIVE `site_affiliate` row, repeated refusals (`code` not 0,
+  e.g. `-99`, or a failed `sign`) from one caller, an `/ashx/` path that is not in the route file, a count
+  far above the learned baseline (`affiliate.ashx.<site>`), a negative amount, and money in followed at once
+  by money out with no bets, more than once in the window or again across Ticks (the Behaviour watch above).
+  Never write the `authcode` or `sign` value in a finding: name the site code and agency id instead.
 
 ## 7. Leads
 
