@@ -31,6 +31,14 @@
 #   --wait [secs]  block (polling every 5s; REPO_HEALTH_POLL_SECS overrides) until every repo is ready or <secs> elapse
 #                  (default 900); prints progress. exit 0 when ready, 1 on timeout.
 #
+# Auto-mode fence line
+# -------------------
+# At SessionStart only, scripts/automode-worktree-check.sh asks whether the personal auto-mode
+# context names a worktrees root yet nothing covers this session's directory (a renamed platform
+# home leaves exactly that behind). If so an [auto-mode] line is prefixed to whatever this hook
+# emits - even when no repos are declared - so the session says so instead of degrading silently.
+# The framework only checks the personal context; it never writes it.
+#
 # Wired under SessionStart + UserPromptSubmit in .claude/settings.json. Committed, so every
 # teammate's fresh worktree gets the same guard (the race hits everyone, not just the author).
 #
@@ -137,7 +145,6 @@ esac
 
 # ── hook mode ───────────────────────────────────────────────────────────────────────
 compute
-[ "$total" -eq 0 ] && exit 0   # nothing declared → nothing to inject
 
 # Which event? SessionStart reports always; UserPromptSubmit only when NOT ready.
 # Read stdin ONCE — the session id comes from the same payload as the event name.
@@ -147,6 +154,14 @@ if [ ! -t 0 ]; then
   ev="$(printf '%s' "$payload" | jq -r '.hook_event_name // empty' 2>/dev/null)"
   [ -n "$ev" ] && event="$ev"
   sid="$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null)"
+fi
+
+# Auto-mode fence: SessionStart only. Prefixed to whatever else this hook emits.
+am_note=""
+am_chk="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/automode-worktree-check.sh"
+if [ "$event" = "SessionStart" ] && [ -x "$am_chk" ]; then
+  am_out="$("$am_chk" "$root" 2>/dev/null)"
+  [ $? -eq 1 ] && am_note="[auto-mode] $am_out. This session works in that directory, so under auto mode its reads and writes may be denied. Say this to the user in your first reply, before other work, and ask them to add the directory to the autoMode context in ~/.claude/settings.json. Do not retry a denied call through another tool. "
 fi
 
 # SAY IT ONCE, THEN STOP REPEATING IT. The healthy path below already avoids per-turn bloat
@@ -173,12 +188,14 @@ seen_before() {  # seen_before <message> -> 0 when this exact message already we
 # ASCII with no double-quotes/backticks, so the jq-less fallback stays valid JSON.
 emit() {
   if command -v jq >/dev/null 2>&1; then
-    jq -n --arg ev "$event" --arg ctx "$1" \
+    jq -n --arg ev "$event" --arg ctx "$am_note$1" \
       '{hookSpecificOutput: {hookEventName: $ev, additionalContext: $ctx}}'
   else
-    printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"}}\n' "$event" "$1"
+    printf '{"hookSpecificOutput":{"hookEventName":"%s","additionalContext":"%s"}}\n' "$event" "$am_note$1"
   fi
 }
+
+if [ "$total" -eq 0 ]; then [ -n "$am_note" ] && emit "$am_note"; exit 0; fi
 
 if [ -z "$missing" ]; then
   # Healthy: announce once at SessionStart, stay silent on every prompt (no per-turn bloat).

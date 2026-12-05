@@ -284,6 +284,12 @@ UPDATE bo_auth_google SET email = '<your personal email>'
 WHERE email = 'local.agent@gmail.com';
 ```
 
+If that context also restricts file access to named trees, it must name the platform's worktree
+home, `~/.paradev/worktrees` (or `$SUPERSET_HOME_DIR/worktrees`). Otherwise a session in a
+worktree is fenced out of its own working directory and degrades silently. `aiworks doctor`
+warns when the home is not named, and a session says so at start. The framework never edits
+your personal settings.
+
 </details>
 
 **7. Play with the product.** 🎉

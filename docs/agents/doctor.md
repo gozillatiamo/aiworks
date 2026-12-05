@@ -123,7 +123,7 @@ Groups 1–8 run offline by default. 9–12 need `--deep`.
 | 2 | `repos` | every declared repo is cloned with a valid HEAD · `mani.d` and `products[]` still agree · each clone is git-ignored |
 | 3 | `adapters` | per provider: the `.env` exists and every **required** var is set · the provider CLI is installed · writer scripts are executable · the `.git/info/exclude` trap · `notify` / `observability` skipped when their `enabled` flag is false |
 | 4 | `per-repo` | `scripts/dev.sh` present and executable · `CLAUDE.md` within 100 lines · adapter symlinks (`tracker` + `vcs`) · `.codegraph/` · `skills-lock.json` · no rules file scoped with `globs:` and no `paths:` · **the feature base the workflow mirror will use, against the remote's own default** |
-| 5 | `agent-cfg` | every canonical hook exists and is executable · `.claude/skills` installed · selected Cursor/Codex projections present and, under `--deep`, drift-free · declared plugin components installed or projected |
+| 5 | `agent-cfg` | every canonical hook exists and is executable · `.claude/skills` installed · selected Cursor/Codex projections present and, under `--deep`, drift-free · declared plugin components installed or projected · the personal auto-mode context, when it names a `*/worktrees` root, covers the platform's worktree home |
 | 6 | `tooling` | the prerequisite binaries are on PATH, each missing one named with the installer that actually owns it |
 | 7 | `voice` | delegates `aiworks voice status` — skipped unless `voice.enabled` |
 | 8 | `triage` | the three read-only triage MCPs are registered (offline) · `--deep` · the Kubernetes triage identity reads and cannot write — skipped unless `triage.enabled` |
@@ -167,6 +167,10 @@ on purpose:
   dry-run prints the commands it *would* run and closes with "0 version(s) moved" whether or not
   anything is behind. rustup, gcloud, claude and codegraph carry their own updaters and are not
   checked.
+- **The personal auto-mode context is checked, never fixed.** A finding there has no
+  `aiworks fix` command on purpose: the file is personal permission config, `fix -y` is often run
+  by an agent, and the context is prose, so any rewrite would be a guess (`docs/adr/0049`). The
+  warning names the paths; adding the directory is the person's edit.
 - **notify has no credential probe.** `send.sh --dry-run` previews without contacting Slack, so a
   green there would prove the flags parse and nothing about the token; the call that *would*
   prove it posts a message, and a health check must not put noise in a team channel. Reaching

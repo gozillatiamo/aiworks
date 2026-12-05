@@ -119,6 +119,42 @@ ck_exit "H11 --wait clears when the clone lands" 0 "$rc"; ck "H11 OK line" "OK:"
 mkfx h12 1 app-a; hook "$fx" --wait 1
 ck_exit "H12 --wait times out" 1 "$rc"; ck "H12 says TIMEOUT" "TIMEOUT" "$out"
 
+# ── auto-mode context that fences out the session's own directory (docs/adr/0049) ──
+# A personal auto-mode context that names a stale worktrees root denies a new session its own
+# files. The hook says so at SessionStart only, without displacing the repo-health line.
+if command -v jq >/dev/null 2>&1; then
+  FH="$T/fh"; mkdir -p "$FH/.claude"
+  mk_am() { jq -n --arg t "$1" '{autoMode:{environment:[$t]}}' > "$FH/.claude/settings.json"; }
+  hook_am() {  # hook_am <fx> <event> <sid> — as hook_event, under the fake home
+    HOME="$FH" CLAUDE_CONFIG_DIR="$FH/.claude" hook_event "$@"
+  }
+
+  mkfx fh/.paradev/worktrees/p/h13 1 app-a app-b
+  mk_am "Allow ~/projects and ~/.superset/worktrees."
+  hook_am "$fx" SessionStart s13
+  ck "H13 stale context: warns" "[auto-mode]" "$ctx"
+  ck "H13 …repo health is not displaced" "All 2 product repos" "$ctx"
+  printf '%s' "$out" | jq -e . >/dev/null 2>&1 && ok "H13 …output is valid JSON" || bad "H13 …output is valid JSON" "$out"
+
+  mk_am "Allow ~/.paradev/worktrees."
+  hook_am "$fx" SessionStart s14
+  ck "H14 covering context: silent" "ABSENT:[auto-mode]" "$ctx"
+
+  mk_am "Allow ~/projects and ~/.superset/worktrees."
+  hook_am "$fx" UserPromptSubmit s15
+  [[ -z "$out" ]] && ok "H15 UserPromptSubmit: silent" || bad "H15 UserPromptSubmit: silent" "got: $out"
+
+  mkfx fh/.paradev/worktrees/p/h16 0; rm "$fx/workspace.config.yaml"
+  hook_am "$fx" SessionStart s16
+  ck "H16 nothing declared: still warns" "[auto-mode]" "$ctx"
+
+  mkfx fh/projects/h17 1 app-a app-b
+  hook_am "$fx" SessionStart s17
+  ck "H17 project dir inside a named tree: silent" "ABSENT:[auto-mode]" "$ctx"
+else
+  echo "  skip H13-H17 (need jq)"
+fi
+
 # ── setup lock + helpers (.paradev/lib.sh) ───────────────────────────────────────
 echo ".paradev/lib.sh"
 
