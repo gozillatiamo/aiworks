@@ -7,6 +7,7 @@ org:
 
 language: en
 case_report_language: th
+display_timezone: Asia/Bangkok
 
 vcs:
   provider: gitlab
