@@ -243,7 +243,7 @@
       "scopes": [
         "venus-design-system/src/**/*.{ts,tsx}"
       ],
-      "sha256": "cfec74c02c19547887cb3236817050206f9f6ac27786a578b25cb2211f8e005e",
+      "sha256": "2aafce5f3f7a404d082eb0e41fd5574d3beb56ac67f2cb0d54e8b225b05d96f7",
       "source": "venus-design-system/.claude/rules/architecture.md"
     },
     {
