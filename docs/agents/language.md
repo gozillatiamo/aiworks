@@ -220,3 +220,21 @@ turn. Rationale: [ADR-0012](../adr/0012-case-reports-are-localized-for-their-rea
   which this script is the one thing that already knows.
 
 Default `en` ⇒ every directive above is a no-op and behavior is unchanged.
+
+## 5. `display_timezone` — the zone times are shown in (default **UTC**)
+
+Top-level key in `workspace.config.yaml` (override in `workspace.config.local.yaml`, same precedence as `language`): an IANA name such as `Europe/Berlin`. Absent, empty, `UTC` or `Etc/UTC` means UTC and nothing is injected, so prompts are unchanged.
+
+Every clock time an agent writes for a person (chat, Slack, case reports) and every Night Watch post is shown first in that zone, with UTC beside it. The label is the IANA city.
+
+| Case | Shown as |
+| --- | --- |
+| time | `14:30 Berlin (13:30 UTC)` |
+| with a date | `2026-12-05 14:30 Berlin (13:30 UTC)` |
+| UTC date differs | `2026-12-06 00:30 Berlin (2026-12-05 23:30 UTC)` |
+| list | `11:00, 12:00 Berlin (10:00, 11:00 UTC)` |
+| zone is UTC | `14:30 UTC` |
+
+Agents learn it through the same chain as the language: `.claude/hooks/resolve-language.sh` (SessionStart full text, per-turn brief), `.claude/hooks/dev-wrapper/pretool-agent-context.sh` (spawn briefs, not doubled when the prompt already has a `TIMEZONE_DIRECTIVE`) and the Night Watch Tick prompt. The directive text is identical in all three.
+
+Display only: identifiers, ISO timestamps in code, query arguments, log lines, Night Watch filenames and state stay as the source gives them. Codex has no hook for this and is out of scope.

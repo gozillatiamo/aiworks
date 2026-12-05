@@ -137,15 +137,28 @@ if [ "$lang" = "th" ] || [ "$case_lang" = "th" ]; then
   brief_policy="$brief_policy Thai is ADDRESS mode: never คุณ, never เรา for \"I\", no การ-/ทำการ- padding or ดังนั้น/เนื่องจาก connectives, one particle per clause, ask rather than assert; an outbound draft a person pastes is $first_person/$particle (register.md)."
 fi
 
+# Display timezone (`display_timezone`, same precedence; unset/UTC/malformed = nothing injected, so a
+# UTC workspace's context is unchanged). Same text as pretool-agent-context.sh and night_watch.py.
+tz=""
+if [ -f "$local_file" ]; then tz=$(extract_key "$local_file" display_timezone); fi
+if [ -z "$tz" ] && [ -f "$default_file" ]; then tz=$(extract_key "$default_file" display_timezone); fi
+tz_full=""
+tz_brief=""
+if printf '%s' "$tz" | grep -Eq '^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$' && [ "$tz" != "UTC" ] && [ "$tz" != "Etc/UTC" ]; then
+  city="${tz##*/}"; city="${city//_/ }"
+  tz_full=" TIMEZONE_DIRECTIVE — DISPLAY TIMEZONE = $tz (workspace display_timezone). Every clock time you write for a person — chat, Slack, case report, verdict headline/title/conclusion — is shown first in $tz, then UTC in parentheses: \"14:30 $city (07:30 UTC)\", with the date as \"2026-12-05 14:30 $city (07:30 UTC)\" and the UTC date repeated only when it differs. Convert UTC telemetry times before writing them. Identifiers, query arguments, ISO timestamps inside code, commands, evidence ids and log lines stay exactly as the source gives them."
+  tz_brief=" [timezone: $tz] times for a person: \"14:30 $city (07:30 UTC)\" — $tz first, UTC second; ids/ISO/log lines unchanged."
+fi
+
 # SessionStart fires once per session (full explanation). UserPromptSubmit fires on
 # every turn (compact reminder only, to avoid ballooning context on every message).
 event=$(cat 2>/dev/null | jq -r '.hook_event_name // empty' 2>/dev/null)
 [ -z "$event" ] && event="SessionStart"
 
 if [ "$event" = "UserPromptSubmit" ]; then
-  context="[language policy: '$lang'] Reminder — $brief_policy Authoritative regardless of what language the user's message just used."
+  context="[language policy: '$lang'] Reminder — $brief_policy Authoritative regardless of what language the user's message just used.$tz_brief"
 else
-  context="Resolved workspace output language: '$lang' (source: $source_file). $full_policy This is authoritative regardless of what language the user's own messages are written in — do not mirror the user's input language. Full convention: docs/agents/language.md."
+  context="Resolved workspace output language: '$lang' (source: $source_file). $full_policy This is authoritative regardless of what language the user's own messages are written in — do not mirror the user's input language. Full convention: docs/agents/language.md.$tz_full"
 fi
 
 jq -n --arg ctx "$context" --arg ev "$event" \

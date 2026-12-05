@@ -24,6 +24,7 @@ NW="$T/scripts/night-watch"; mkdir -p "$NW" "$T/scripts/lib" "$T/scripts/notify"
 cp "$SRC/night_watch.py" "$SRC/prompt.md" "$SRC/verdict.schema.json" "$NW/"
 cp "$REPO/scripts/lib/pii-patterns.txt" "$REPO/scripts/lib/pii_provenance.py" "$T/scripts/lib/"
 echo "playbook" > "$T/docs/night-watch/playbook.md"
+export TZ=UTC
 export FX="$T/fx" NIGHT_WATCH_CLAUDE="$T/claude" NIGHT_WATCH_ALERT_REPEAT_SEC=0 NIGHT_WATCH_PROD_ALLOWED=1
 unset NIGHT_WATCH_TIMEOUT_SEC
 
@@ -45,7 +46,7 @@ cat "$FX/claude.out"
 EOF
 chmod +x "$T/scripts/notify/send.sh" "$T/claude"
 
-cfg() { # hours [extra night_watch line]
+cfg() { # hours [extra night_watch line] [top-level line]
   cat > "$T/workspace.config.yaml" <<EOF
 night_watch:
   channel: C1
@@ -54,6 +55,7 @@ night_watch:
   mention: ["U1"]
   tick_timeout_minutes: 20
 ${2:+  $2}
+${3:+$3}
 EOF
 }
 reset() { rm -rf "$T/agent_logs" "$FX/n" "$FX/sends.log" "$FX/nots" "$T/scripts/observability/ui-url.sh"; : > "$FX/sends.log"; : > "$FX/spare.log"; }
@@ -105,8 +107,8 @@ has "agent: posting tools disallowed" "scripts/notify/" "$argv"
 reset; say "$OKV"; tick 2026-01-01T10:00:00 >/dev/null; tick 2026-01-01T11:00:00 >/dev/null
 ck "OK x2: parent + 2 replies" 3 "$(nsends)"
 has "OK: parent is top-level day line" "-|on|Night Watch 2026-01-01" "$(sendn 1)"
-has "OK: reply threads under parent" "1|on|✅ OK 10:00" "$(sendn 2)"
-has "OK: second tick reuses parent" "1|on|✅ OK 11:00" "$(sendn 3)"
+has "OK: reply threads under parent" "1|on|✅ OK 10:00 UTC —" "$(sendn 2)"
+has "OK: second tick reuses parent" "1|on|✅ OK 11:00 UTC —" "$(sendn 3)"
 tick 2026-01-02T10:00:00 >/dev/null
 has "OK: new day, new parent" "-|on|Night Watch 2026-01-02" "$(sendn 4)"
 hasnt "OK: no mention" "<@U1>" "$(sends)"
@@ -116,7 +118,7 @@ has "re-run logged already-ran" already-ran "$(tlog)"
 # --- SUSPICIOUS / ALERT ------------------------------------------------------------------------
 reset; say "$(verdict SUSPICIOUS fixed SUSPICIOUS)"; tick 2026-01-01T10:00:00 >/dev/null
 ck "SUSPICIOUS: one top-level post, brief not posted" 1 "$(nsends)"
-has "SUSPICIOUS: top-level with mention" "-|on|🟡 *SUSPICIOUS 10:00* <@U1>" "$(sendn 1)"
+has "SUSPICIOUS: top-level with mention" "-|on|🟡 *SUSPICIOUS 10:00 UTC* <@U1>" "$(sendn 1)"
 has "SUSPICIOUS: numbered finding, rule, title, evidence id" '*1.* 🟡 *payments* · `r1` payout stuck > • trace: `abc123`' "$(sendn 1)"
 hasnt "SUSPICIOUS: brief_en is never posted" "brief" "$(sends)"
 reset; say '{"state":"SUSPICIOUS","headline":"h","findings":[{"rule":"lead","severity":"SUSPICIOUS","realm":"auth","title":"t","evidence":[{"kind":"trace","id":"a1"},{"kind":"trace","id":"a2"},{"kind":"trace","id":"a3"},{"kind":"trace","id":"a4"},{"kind":"trace","id":"a5"}]}],"gaps":[{"realm":"wallet","reason":"x"},{"realm":"wallet","reason":"y"}],"conclusion":"look at a1 first","brief_en":"brief"}'
@@ -127,8 +129,8 @@ has "post: evidence lines show the first items" '• trace: `a4`' "$(sendn 1)"
 has "post: no rule_id falls back to the rule kind" '`lead`' "$(sendn 1)"
 reset; say "$(verdict ALERT fixed ALERT)"; tick 2026-01-01T10:00:00 >/dev/null
 ck "ALERT: top, repeat" 2 "$(nsends)"
-has "ALERT: mention" "🚨 *ALERT 10:00* <@U1>" "$(sendn 1)"
-has "ALERT: repeated top-level" "-|on|🚨 *ALERT repeat 10:00* <@U1> h" "$(sendn 2)"
+has "ALERT: mention" "🚨 *ALERT 10:00 UTC* <@U1>" "$(sendn 1)"
+has "ALERT: repeated top-level" "-|on|🚨 *ALERT repeat 10:00 UTC* <@U1> h" "$(sendn 2)"
 
 # --- baseline learning -------------------------------------------------------------------------
 reset; say "$(verdict SUSPICIOUS count SUSPICIOUS)"; tick 2026-01-01T10:00:00 >/dev/null
@@ -152,23 +154,23 @@ hasnt "after 24 ticks no learning label" "baseline learning" "$(sends)"
 
 # --- BLIND: first top-level, consecutive in thread, reset by success ---------------------------
 reset; say "$BLINDV"; tick 2026-01-01T10:00:00 >/dev/null
-has "BLIND first: top-level with mention" "-|on|🙈 *BLIND 10:00* — re-authenticate: run login <@U1>" "$(sendn 1)"
+has "BLIND first: top-level with mention" "-|on|🙈 *BLIND 10:00 UTC* — re-authenticate: run login <@U1>" "$(sendn 1)"
 n1="$(nsends)"; tick 2026-01-01T11:00:00 >/dev/null
 hasnt "BLIND consecutive: no mention" "<@U1>" "$(sendn $((n1+2)))"
-has "BLIND consecutive: in thread" "|on|🙈 *BLIND 11:00*" "$(sendn $((n1+2)))"
+has "BLIND consecutive: in thread" "|on|🙈 *BLIND 11:00 UTC*" "$(sendn $((n1+2)))"
 say "$OKV"; tick 2026-01-01T12:00:00 >/dev/null
 say "$BLINDV"; tick 2026-01-01T13:00:00 >/dev/null
-has "BLIND after success: mentions again" "*BLIND 13:00* — re-authenticate: run login <@U1>" "$(sends)"
+has "BLIND after success: mentions again" "*BLIND 13:00 UTC* — re-authenticate: run login <@U1>" "$(sends)"
 reset; NIGHT_WATCH_PROD_ALLOWED=0 tick 2026-01-01T10:00:00 >/dev/null
-has "prod not allowed: BLIND without agent" "BLIND 10:00" "$(sends)"
+has "prod not allowed: BLIND without agent" "BLIND 10:00 UTC" "$(sends)"
 
 # --- failures: gap line, mention only on the 2nd in a row --------------------------------------
 reset; echo '{"is_error":false,"result":"no verdict here"}' > "$FX/claude.out"
 tick 2026-01-01T10:00:00 >/dev/null
-has "failed tick: gap line in thread" "|on|⚠️ *FAILED 10:00*" "$(sends)"
+has "failed tick: gap line in thread" "|on|⚠️ *FAILED 10:00 UTC*" "$(sends)"
 hasnt "failed tick 1: no mention" "<@U1>" "$(sends)"
 tick 2026-01-01T11:00:00 >/dev/null
-has "failed tick 2: mentions" "<@U1> ⚠️ *FAILED 11:00*" "$(sends)"
+has "failed tick 2: mentions" "<@U1> ⚠️ *FAILED 11:00 UTC*" "$(sends)"
 say "$OKV"; tick 2026-01-01T12:00:00 >/dev/null
 echo '{"is_error":false,"result":"x"}' > "$FX/claude.out"; tick 2026-01-01T13:00:00 >/dev/null
 hasnt "success resets the failure counter" "<@U1> FAILED 13:00" "$(sends)"
@@ -179,7 +181,7 @@ has "agent error is a FAILED tick" "agent-error" "$(sends)"
 
 # --- gap after missed slots --------------------------------------------------------------------
 reset; say "$OKV"; tick 2026-01-01T10:00:00 >/dev/null; tick 2026-01-01T13:10:00 >/dev/null
-has "gap: one line naming missed slots" "Missed slots, not replayed: 11:00, 12:00" "$(sends)"
+has "gap: one line naming missed slots" "Missed slots, not replayed: 11:00, 12:00 UTC" "$(sends)"
 ck "gap: counted once, no replay" 1 "$(grep -c 'Missed slots' "$FX/sends.log")"
 
 # --- lock --------------------------------------------------------------------------------------
@@ -550,7 +552,7 @@ ck "C1 new file has one entry" 1 "$(rcount)"
 resolve1() { nw resolve latest 1 --note "retry by design" "$@" >/dev/null; }
 reset; say "$SUSP"; tick 2026-01-01T10:00:00 >/dev/null; resolve1; tick 2026-01-01T11:00:00 >/dev/null
 ck "S1 exact repeat: parent + first post + one reply, no new top-level" 3 "$(nsends)"
-has "S1 thread reply says only resolved cases" "|on|✅ OK 11:00 — only cases already marked resolved (1)" "$(sendn 3)"
+has "S1 thread reply says only resolved cases" "|on|✅ OK 11:00 UTC — only cases already marked resolved (1)" "$(sendn 3)"
 hasnt "S1 no mention on the reply" "<@U1>" "$(sendn 3)"
 has "S1 ticks.log counts it" "OK h (resolved earlier: 1)" "$(tlog)"
 has "S1 saved Verdict keeps it under suppressed" '"suppressed"' "$(cat "$V/20260101T1100.json")"
@@ -559,29 +561,29 @@ reset; say "$(vx SUSPICIOUS "$(fx payments fixed SUSPICIOUS r1 a1 a2)")"; tick 2
 say "$(vx SUSPICIOUS "$(fx payments fixed SUSPICIOUS r1 a2)")"; tick 2026-01-01T11:00:00 >/dev/null
 ck "S2 subset of resolved ids is dropped" 3 "$(nsends)"
 say "$(vx SUSPICIOUS "$(fx payments fixed SUSPICIOUS r1 a1 new999)")"; tick 2026-01-01T12:00:00 >/dev/null
-has "S3 a new evidence id posts top-level, mention, all ids" "-|on|🟡 *SUSPICIOUS 12:00* <@U1>" "$(sendn 4)"
+has "S3 a new evidence id posts top-level, mention, all ids" "-|on|🟡 *SUSPICIOUS 12:00 UTC* <@U1>" "$(sendn 4)"
 has "S3 shows the new id" "new999" "$(sendn 4)"
 reset; say "$(vx ALERT "$(fx payments fixed ALERT r9 x1)" "$(fx payments fixed SUSPICIOUS r1 abc123)")"; tick 2026-01-01T10:00:00 >/dev/null
 nw resolve latest 1 --alert --note "known" >/dev/null; n0="$(nsends)"; tick 2026-01-01T11:00:00 >/dev/null
 ck "S4 partial: one new top-level post, no ALERT repeat" "$((n0+1))" "$(nsends)"
-has "S4 state recomputed to SUSPICIOUS" "-|on|🟡 *SUSPICIOUS 11:00*" "$(sendn "$((n0+1))")"
+has "S4 state recomputed to SUSPICIOUS" "-|on|🟡 *SUSPICIOUS 11:00 UTC*" "$(sendn "$((n0+1))")"
 has "S4 remaining finding shown" '`r1`' "$(sendn "$((n0+1))")"
 hasnt "S4 resolved finding hidden" "r9" "$(sendn "$((n0+1))")"
 has "S4 count line" "_Already marked resolved, not repeated: 1_" "$(sendn "$((n0+1))")"
 reset; say "$SUSP"; tick 2026-01-01T10:00:00 >/dev/null; resolve1
 say "$(vx ALERT "$(fx payments fixed ALERT r1 abc123)")"; tick 2026-01-01T11:00:00 >/dev/null
-has "S5 escalation to ALERT still posts" "🚨 *ALERT 11:00* <@U1>" "$(sends)"
+has "S5 escalation to ALERT still posts" "🚨 *ALERT 11:00 UTC* <@U1>" "$(sends)"
 reset; say "$SUSP"; tick 2026-01-01T10:00:00 >/dev/null; resolve1
 say "$(vx SUSPICIOUS "$(fx auth fixed SUSPICIOUS r1 abc123)")"; tick 2026-01-01T11:00:00 >/dev/null
-has "S6 other realm posts" "🟡 *SUSPICIOUS 11:00* <@U1>" "$(sends)"
+has "S6 other realm posts" "🟡 *SUSPICIOUS 11:00 UTC* <@U1>" "$(sends)"
 say "$(vx SUSPICIOUS "$(fx payments fixed SUSPICIOUS r2 abc123)")"; tick 2026-01-01T12:00:00 >/dev/null
-has "S6 other rule_id posts" "🟡 *SUSPICIOUS 12:00* <@U1>" "$(sends)"
+has "S6 other rule_id posts" "🟡 *SUSPICIOUS 12:00 UTC* <@U1>" "$(sends)"
 reset; say "$(vx SUSPICIOUS "$(fx auth lead SUSPICIOUS 'odd login burst' t1)")"; tick 2026-01-01T10:00:00 >/dev/null; resolve1
 say "$(vx SUSPICIOUS "$(fx auth lead SUSPICIOUS 'login burst' t1)")"; tick 2026-01-01T11:00:00 >/dev/null
 ck "S7 lead matches on evidence, not on reworded rule_id" 3 "$(nsends)"
 reset; say "$SUSP"; tick 2026-01-01T10:00:00 >/dev/null; resolve1
 tick 2026-01-08T11:00:00 >/dev/null
-has "S8 expired resolution posts again" "🟡 *SUSPICIOUS 11:00* <@U1>" "$(sends)"
+has "S8 expired resolution posts again" "🟡 *SUSPICIOUS 11:00 UTC* <@U1>" "$(sends)"
 reset; say "$(vx SUSPICIOUS "$(KIND=metric fx payments count SUSPICIOUS c1 pay.counter)")"; tick 2026-01-01T10:00:00 >/dev/null; resolve1
 tick 2026-01-02T11:00:00 >/dev/null
 has "S9 aggregate-only evidence expires after 1 day" "SUSPICIOUS 11:00" "$(sends)"
@@ -594,7 +596,7 @@ tick 2026-01-01T11:00:00 >/dev/null
 has "S13 Thai OK reply" "มีแต่เคสที่ตรวจแล้วว่าปลอดภัย (1)" "$(sends)"
 cfg
 reset; say "$SUSP"; mkdir -p "$NWD"; echo '{not json' > "$RJ"; tick 2026-01-01T10:00:00 >/dev/null
-has "C2 corrupt file is treated as empty: finding posts" "🟡 *SUSPICIOUS 10:00* <@U1>" "$(sends)"
+has "C2 corrupt file is treated as empty: finding posts" "🟡 *SUSPICIOUS 10:00 UTC* <@U1>" "$(sends)"
 ck "C2 corrupt file kept aside" 1 "$(ls "$NWD" | grep -c 'resolved.json.corrupt-')"
 reset; say "$SUSP"; tick 2026-01-01T10:00:00 >/dev/null; resolve1
 tick 2026-01-01T11:00:00 >/dev/null
@@ -612,7 +614,7 @@ reset; say "$SUSP"; tick 2026-01-01T10:00:00 >/dev/null; : > "$T/empty.json"
 python3 -c 'import json,sys; json.dump({"version":1,"resolutions":[{"id":"20260101T0900-1","realm":"payments","rule":"fixed","rule_id":"r1","severity":"SUSPICIOUS","evidence":["abc123"],"expires_at":"2030-01-01T00:00:00+00:00"}]},open(sys.argv[1],"w"))' "$T/forged.json"
 echo '{"version":1,"resolutions":[]}' > "$RJ"; : > "$T/marker"
 export FAKE_WRITE="$T/forged.json"; tick 2026-01-01T11:00:00 >/dev/null; unset FAKE_WRITE
-has "S11 a write during the Tick does not change that Tick" "🟡 *SUSPICIOUS 11:00* <@U1>" "$(sends)"
+has "S11 a write during the Tick does not change that Tick" "🟡 *SUSPICIOUS 11:00 UTC* <@U1>" "$(sends)"
 ck "P1 matches truth table" "True True False False False False True" "$(py "
 f=lambda realm='payments',sev='SUSPICIOUS',rid='r1',ids=('a',),rule='fixed': {'realm':realm,'severity':sev,'rule_id':rid,'rule':rule,'evidence':[{'id':i} for i in ids]}
 r={'realm':'payments','severity':'SUSPICIOUS','rule_id':'R1','rule':'fixed','evidence':['a','b']}
@@ -675,7 +677,7 @@ reset; say "$(vx SUSPICIOUS "$LAB")"; tick 2026-01-01T10:00:00 >/dev/null; nw re
 ck "E21 resolve stores ids only" "[['abc123', 'a-1']]" "$(python3 -c 'import json,sys; print([r["evidence"] for r in json.load(open(sys.argv[1]))["resolutions"]])' "$RJ")"
 hasnt "E21 resolved.json has no staff data" "ops.lead" "$(cat "$RJ")"
 say "$(vx SUSPICIOUS "$LAB2")"; tick 2026-01-01T11:00:00 >/dev/null
-has "E22 labelled repeat is dropped" "✅ OK 11:00 — only cases already marked resolved (1)" "$(sends)"
+has "E22 labelled repeat is dropped" "✅ OK 11:00 UTC — only cases already marked resolved (1)" "$(sends)"
 out="$(brief 10:00)"
 has "E23 brief prints label" "trace abc123 target=svc label=first run" "$out"
 has "E23 brief prints role and staff fields" "identity a-1 label=actor role=admin name=Ops Lead email=ops.lead@corp.example" "$out"
@@ -687,6 +689,59 @@ has "IP5 prompt names the allowed IP category" "IP addresses of admins and clien
 hasnt "IP5 prompt has no leftover placeholder" "{{ALLOWED_PII}}" "$argv"
 cfg "" 'allow_pii: []'; reset; say "$OKV"; tick 2026-01-01T10:00:00 >/dev/null
 has "IP5 prompt with an empty set says none" "Allowed in full in any field: none" "$(cat "$FX/claude.argv")"
+cfg
+
+# --- display_timezone --------------------------------------------------------------------------
+DT='display_timezone: Asia/Bangkok'
+ck "TZ1 clock: Bangkok single" "17:00 Bangkok (10:00 UTC)" \
+  "$(py 'from datetime import datetime as D; print(n.clock(D(2026,1,1,10,0), "Asia/Bangkok"))')"
+ck "TZ1 clock: list" "18:00, 19:00 Bangkok (11:00, 12:00 UTC)" \
+  "$(py 'from datetime import datetime as D; print(n.clock([D(2026,1,1,11,0), D(2026,1,1,12,0)], "Asia/Bangkok"))')"
+ck "TZ1 clock: date, same UTC date" "2026-12-05 14:30 Bangkok (07:30 UTC)" \
+  "$(py 'from datetime import datetime as D; print(n.clock(D(2026,12,5,7,30), "Asia/Bangkok", date=True))')"
+ck "TZ1 clock: date, UTC date differs" "2026-12-06 02:00 Bangkok (2026-12-05 19:00 UTC)" \
+  "$(py 'from datetime import datetime as D; print(n.clock(D(2026,12,5,19,0), "Asia/Bangkok", date=True))')"
+ck "TZ1 clock: UTC is one label" "10:00 UTC" \
+  "$(py 'from datetime import datetime as D; print(n.clock(D(2026,1,1,10,0), "UTC"))')"
+ck "TZ1 clock: UTC with date" "2026-01-01 10:00 UTC" \
+  "$(py 'from datetime import datetime as D; print(n.clock(D(2026,1,1,10,0), "UTC", date=True))')"
+ck "TZ1 clock: city with a space" "05:00 New York (10:00 UTC)" \
+  "$(py 'from datetime import datetime as D; print(n.clock(D(2026,1,1,10,0), "America/New_York"))')"
+ck "TZ1 clock: naive input is host-local" "07:00 UTC" \
+  "$(TZ=Asia/Bangkok py 'from datetime import datetime as D; print(n.clock(D(2026,1,1,14,0), "UTC"))')"
+ck "TZ1 config: absent key is UTC" "UTC" "$(cfg; py 'print(n.load_config()["tz"])')"
+ck "TZ1 config: Etc/UTC is UTC" "UTC" "$(cfg "" "" 'display_timezone: Etc/UTC'; py 'print(n.load_config()["tz"])')"
+ck "TZ1 config: zone read" "Asia/Bangkok" "$(cfg "" "" "$DT"; py 'print(n.load_config()["tz"])')"
+cfg "" "" 'display_timezone: Mars/Olympus'
+ck "TZ1 config: unknown zone exits 2" 2 "$(tick 2026-01-01T10:00:00)"
+has "TZ1 config: unknown zone is named" "display_timezone: unknown zone 'Mars/Olympus'" "$(tickerr 2026-01-01T10:00:00)"
+cfg "" "" 'display_timezone: ../x'; ck "TZ1 config: malformed zone exits 2" 2 "$(tick 2026-01-01T10:00:00)"
+
+cfg "" "" "$DT"; reset; say "$OKV"; tick 2026-01-01T10:00:00 >/dev/null
+has "TZ2 post: OK shows Bangkok with UTC beside" "✅ OK 17:00 Bangkok (10:00 UTC) —" "$(sends)"
+hasnt "TZ2 post: day thread stays host-local" "Bangkok" "$(sendn 1)"
+reset; say "$(verdict ALERT fixed ALERT)"; tick 2026-01-01T10:00:00 >/dev/null
+has "TZ2 post: ALERT header" "🚨 *ALERT 17:00 Bangkok (10:00 UTC)* <@U1>" "$(sendn 1)"
+reset; say "$OKV"; tick 2026-01-01T10:00:00 >/dev/null; tick 2026-01-01T13:10:00 >/dev/null
+has "TZ2 post: gap line" "Missed slots, not replayed: 18:00, 19:00 Bangkok (11:00, 12:00 UTC)" "$(sends)"
+ck "TZ2 storage: verdict filename stays host-local" "20260101T1000.json" \
+  "$(ls "$T/agent_logs/night-watch/verdicts" | head -1)"
+printf 'display_timezone: Asia/Tokyo\n' > "$T/workspace.config.local.yaml"
+reset; say "$OKV"; tick 2026-01-01T10:00:00 >/dev/null
+has "TZ2 local override wins" "✅ OK 19:00 Tokyo (10:00 UTC) —" "$(sends)"
+rm -f "$T/workspace.config.local.yaml"
+
+reset; say "$OKV"; tick 2026-01-01T10:00:00 >/dev/null
+has "TZ3 prompt carries the directive" "TIMEZONE_DIRECTIVE — DISPLAY TIMEZONE = Asia/Bangkok" "$(cat "$FX/claude.argv")"
+has "TZ3 prompt example uses the city" '"14:30 Bangkok (07:30 UTC)"' "$(cat "$FX/claude.argv")"
+cfg; reset; say "$OKV"; tick 2026-01-01T10:00:00 >/dev/null
+hasnt "TZ3 UTC: no directive in the prompt" "TIMEZONE_DIRECTIVE" "$(cat "$FX/claude.argv")"
+cfg "" "" "$DT"; reset; say "$(verdict SUSPICIOUS fixed SUSPICIOUS)"; tick 2026-01-01T10:00:00 >/dev/null
+has "TZ4 brief accepts the display HH:MM" "agent_logs/night-watch/verdicts/20260101T1000.json" "$(brief 17:00)"
+has "TZ4 brief still accepts the host HH:MM" "agent_logs/night-watch/verdicts/20260101T1000.json" "$(brief 10:00)"
+has "TZ4 resolve accepts the display HH:MM" "20260101T1000-1" "$(nw resolve 17:00 1 --note x)"
+cfg "" "" 'display_timezone: Mars/Olympus'
+has "TZ4 brief ignores an invalid zone" "agent_logs/night-watch/verdicts/20260101T1000.json" "$(brief 10:00)"
 cfg
 
 printf '%d passed, %d failed\n' "$pass" "$fail"

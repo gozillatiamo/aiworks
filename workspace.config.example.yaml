@@ -96,6 +96,14 @@ outbound_particle: ครับ             #   their own name — a partner tea
                                    #   the register (never คุณ, never เรา for "I", address mode over
                                    #   exposition mode) is not configurable — see docs/agents/register.md
                                    #   and docs/adr/0016-thai-register-is-address-mode-not-exposition-mode.md.
+display_timezone: UTC              # OPTIONAL. An IANA zone name (e.g. Asia/Bangkok) — absent or UTC = UTC.
+                                   # The zone every clock time written for a person is shown in FIRST, with
+                                   #   UTC beside it: `14:30 Bangkok (07:30 UTC)` (the label is the zone's
+                                   #   city). Covers agent replies, Slack, case reports and Night Watch posts.
+                                   #   UTC (the default) shows `14:30 UTC`, nothing else injected.
+                                   # DISPLAY only: Night Watch active_hours, verdict filenames, resolution
+                                   #   ids and the Slack day thread stay on the host's local clock. Resolved
+                                   #   local-first like `language`; see docs/agents/language.md.
 
 # ── Observability (the traces/logs the perf + triage agents read) ──────────────
 # Where the performance-engineer and oncall agents get ground truth about a

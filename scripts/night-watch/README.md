@@ -122,3 +122,9 @@ Files older than 7 days are deleted at the end of each Tick, except `state.json`
   Tick changes nothing. `resolve` records no identity: anyone with a shell on the machine can run it.
 - Test seams (selftest only): `NIGHT_WATCH_NOW`, `NIGHT_WATCH_CLAUDE`, `NIGHT_WATCH_TIMEOUT_SEC`,
   `NIGHT_WATCH_ALERT_REPEAT_SEC`, `NIGHT_WATCH_PROD_ALLOWED`; and a stubbed `scripts/observability/ui-url.sh`.
+
+## Display timezone
+
+With `display_timezone` set (see `docs/agents/language.md`), Slack posts show slot times in that zone with UTC beside it, e.g. `17:00 Bangkok (10:00 UTC)`; with the default they read `10:00 UTC`. An unknown zone is a config error. The Tick agent is told the zone through its prompt.
+
+Storage stays host-local: verdict filenames and resolution ids, `state.json`, `ticks.log`, `active_hours` and the day-thread key are unchanged. `brief` and `resolve` accept either clock: `HH:MM` matches the host-local slot or the display-zone time (newest first).
