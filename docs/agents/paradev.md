@@ -72,6 +72,11 @@ as *interrupted*, remedy: re-run `setup.sh`) · `idle` (no lock; `pgrep` is the 
 a setup started without the lock). The agent is told to wait while `running`, and told what to run
 otherwise — it never concludes a declared repo is missing.
 
+At `SessionStart` the hook also asks `scripts/automode-worktree-check.sh` whether the personal
+auto-mode context names a worktrees root while nothing covers this session's directory. If so,
+an `[auto-mode]` line naming the paths is prefixed to the hook's output, even when no repos are
+declared, so the session tells the user instead of being denied silently.
+
 ## `setup_product` — the organisation-specific extension point
 
 `.paradev/products/<product-id>.sh` is git-ignored and per organisation (`docs/adr/0009`). It may
@@ -104,5 +109,8 @@ live and a dead pid, a temp `HOSTS_FILE`. It covers the union, the three states,
   mode and delete the per-worktree DB copy. Rename them.
 - A worktree created before the rename keeps dangling symlinks into the root's old `.superset/`
   until `aiworks setup` is re-run there.
+- The personal auto-mode context (`autoMode` prose in `~/.claude/settings.json`) can still name
+  `~/.superset/worktrees` and fence a session out of its own directory. The framework checks it
+  (`aiworks doctor`, the `SessionStart` line) and never rewrites it: `docs/adr/0049`.
 - Re-run `aiworks gc --install-schedule` so the weekly job gets the new `PATH` and the
   `paradev` CLI.

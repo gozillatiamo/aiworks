@@ -223,6 +223,12 @@ the names to your setup:
 > persisted locally: the only sanctioned local repro path is `capture_shape` →
 > `scripts/redis/replay_shape.py`, which writes SYNTHETIC values from a schema.
 
+If that context also restricts file access to named trees, it must name the platform's worktree
+home, `~/.paradev/worktrees` (or `$SUPERSET_HOME_DIR/worktrees`). Otherwise a session in a
+worktree is fenced out of its own working directory and degrades silently. `aiworks doctor`
+warns when the home is not named, and a session says so at start. The framework never edits
+your personal settings.
+
 </details>
 
 ## 🗂️ Managing repos

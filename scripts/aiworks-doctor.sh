@@ -29,7 +29,9 @@
 #                   skills-lock.json · a rules file scoped with `globs:` and no `paths:`
 #    5 agent-cfg    every hook in .claude/settings.json exists and is executable · every declared
 #                   plugin is actually INSTALLED (sync only declares it) · AGENTS.md
-#                   and .cursor/ present per repo (CURSOR DRIFT is --deep: the real detector,
+#                   and .cursor/ present per repo · the personal auto-mode context names the
+#                   worktree home (warn, advice only — never edited, docs/adr/0049)
+#                   (CURSOR DRIFT is --deep: the real detector,
 #                   `aiworks cursor --check`, walks every repo and takes ~8s)
 #    6 tooling      the prerequisite binaries are on PATH, each missing one named with the
 #                   installer that actually owns it (VERSION CURRENCY is --deep and covers
@@ -896,6 +898,20 @@ EOF
   [[ -n "$noexec"  ]] && fail $g "hook(s) not executable" "$noexec — the harness silently skips them" \
                               "chmod +x $noexec"
   [[ -z "$missing" && -z "$noexec" ]] && pass $g "hooks" "$n wired, present, executable"
+
+  # The personal auto-mode context can still name the old worktree home, which fences every new
+  # session out of its own directory. Advice only: the framework never edits it (docs/adr/0049).
+  if [[ -x "$DIR/automode-worktree-check.sh" ]]; then
+    local amout amrc amhome="${SUPERSET_HOME_DIR:-$HOME/.paradev}/worktrees" tilde='~'
+    amout="$("$DIR/automode-worktree-check.sh" "$amhome" 2>&1)"; amrc=$?
+    case $amrc in
+      0) pass $g "auto-mode worktree root" "$amout" ;;
+      1) warn $g "auto-mode context does not name the worktree home" \
+              "$amout — sessions in a new worktree are fenced out of their own directory" \
+              "see: add ${amhome/#$HOME/$tilde} to the trees autoMode allows in ~/.claude/settings.json (the framework never edits it)" ;;
+      *) skip $g "auto-mode worktree root" "$amout" ;;
+    esac
+  fi
 
   [[ -d "$ROOT/.claude/skills" ]] && pass $g ".claude/skills" \
     || warn $g "no .claude/skills" "skill packs are not installed" "./aiworks sync -y" slow
