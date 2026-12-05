@@ -25,6 +25,7 @@ import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -130,6 +131,25 @@ def _scalar(key):
     return ""
 
 
+def _zone(name):
+    """tzinfo for a display_timezone value; UTC never needs tzdata. Raises ZoneInfoNotFoundError/ValueError."""
+    return timezone.utc if name in ("", "UTC", "Etc/UTC") else ZoneInfo(name)
+
+
+def clock(dts, tz, date=False):
+    """Times for a person: '14:30 Bangkok (07:30 UTC)', one label when tz is UTC. dts: a datetime or a list; naive = host-local."""
+    dts = dts if isinstance(dts, list) else [dts]
+    zone = _zone(tz)
+    loc = [d.astimezone(zone) for d in dts]
+    utc = [d.astimezone(timezone.utc) for d in dts]
+    fmt = "%Y-%m-%d %H:%M" if date else "%H:%M"
+    shown = ", ".join(d.strftime(fmt) for d in loc)
+    if zone is timezone.utc:
+        return f"{shown} UTC"
+    side = ", ".join(u.strftime(fmt if date and u.date() != l.date() else "%H:%M") for u, l in zip(utc, loc))
+    return f"{shown} {tz.rsplit('/', 1)[-1].replace('_', ' ')} ({side} UTC)"
+
+
 def parse_hm(s):
     m = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)", s)
     if not m:
@@ -188,6 +208,13 @@ def load_config():
     if not channel:
         raise ConfigError("night_watch.channel is not set")
     lang = _scalar("case_report_language") or _scalar("language") or "en"
+    tz = _scalar("display_timezone") or "UTC"
+    if tz == "Etc/UTC":
+        tz = "UTC"
+    try:
+        _zone(tz)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ConfigError(f"display_timezone: unknown zone '{tz}' (use an IANA name such as Europe/Berlin)")
     try:
         allow = allowed_pii(raw.get("allow_pii"))
     except OSError:
@@ -196,7 +223,7 @@ def load_config():
         "channel": channel, "interval": interval, "timeout": timeout, "mention": mention,
         "allow_pii": allow,
         "playbook": raw.get("playbook", "docs/night-watch/playbook.md"),
-        "hours": (parse_hm(m[1]), parse_hm(m[2])), "lang": lang,
+        "hours": (parse_hm(m[1]), parse_hm(m[2])), "lang": lang, "tz": tz,
         "active": m[0],
     }
 
@@ -466,12 +493,22 @@ def window_start(cfg, state, slot):
     return max(start, slot - timedelta(hours=6))
 
 
+TZ_DIRECTIVE = (
+    "TIMEZONE_DIRECTIVE — DISPLAY TIMEZONE = {zone} (workspace display_timezone). Every clock time you write for a "
+    "person — chat, Slack, case report, verdict headline/title/conclusion — is shown first in {zone}, then UTC in "
+    'parentheses: "14:30 {city} (07:30 UTC)", with the date as "2026-12-05 14:30 {city} (07:30 UTC)" and the UTC '
+    "date repeated only when it differs. Convert UTC telemetry times before writing them. Identifiers, query "
+    "arguments, ISO timestamps inside code, commands, evidence ids and log lines stay exactly as the source gives them.")
+
+
 def build_prompt(cfg, state, slot, t, res=()):
     ok = state["ticks_ok"]
     start = window_start(cfg, state, slot)
     sub = {
         "LANGUAGE_DIRECTIVE": f"LANGUAGE_DIRECTIVE: OUTPUT LANGUAGE = {cfg['lang']} "
-                              "(case-report prose: headline and finding titles; brief_en stays English)",
+                              "(case-report prose: headline and finding titles; brief_en stays English)"
+                              + ("" if cfg["tz"] == "UTC" else " " + TZ_DIRECTIVE.format(
+                                  zone=cfg["tz"], city=cfg["tz"].rsplit("/", 1)[-1].replace("_", " "))),
         "PLAYBOOK": cfg["playbook"],
         "ALLOWED_PII": ", ".join(ALLOWED_PII_TEXT.get(c, c) for c in sorted(cfg["allow_pii"])) or "none",
         "SLOT": slot.astimezone().isoformat(),
@@ -558,7 +595,7 @@ def allowed_values(text, allow):
 class Poster:
     def __init__(self, cfg, state, slot):
         self.cfg, self.state, self.slot, self.t = cfg, state, slot, STR.get(cfg["lang"], STR["en"])
-        self.hm = slot.strftime("%H:%M")
+        self.hm = clock(slot, cfg["tz"])
         self.mentions = " ".join(f"<@{m}>" for m in cfg["mention"])
         self.err = ""
         self.where = ""
@@ -612,7 +649,7 @@ class Poster:
         return self.post(text, spare=spare)
 
     def gap(self, missed):
-        shown = ", ".join(s.strftime("%H:%M") for s in missed[:24]) + (
+        shown = clock(missed[:24], self.cfg["tz"]) + (
             f" (+{len(missed) - 24})" if len(missed) > 24 else "")
         self.reply(self.t["gap"].format(slots=shown))
         tlog(self.slot, "GAP", shown)
@@ -866,7 +903,17 @@ def _find_verdicts(arg):
     if arg == "latest":
         return files[-1:]
     if re.fullmatch(r"\d{2}:\d{2}", arg):
-        return [f for f in files if f.stem.endswith(arg.replace(":", ""))][::-1]
+        try:
+            zone = _zone(_scalar("display_timezone"))
+        except (ZoneInfoNotFoundError, ValueError):
+            zone = None
+
+        def shown(f):
+            try:
+                return datetime.strptime(f.stem, "%Y%m%dT%H%M").astimezone(zone).strftime("%H:%M")
+            except ValueError:
+                return ""
+        return [f for f in files if f.stem.endswith(arg.replace(":", "")) or (zone and shown(f) == arg)][::-1]
     if re.fullmatch(r"\d{8}T\d{4}", arg):
         return [f for f in files if f.stem == arg]
     return None

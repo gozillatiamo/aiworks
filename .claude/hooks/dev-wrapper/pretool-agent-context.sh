@@ -31,6 +31,8 @@
 # substituted, `subagent_type` would vanish and the spawn would silently become the default
 # agent. Not a bet worth taking for one saved line.
 #
+# It also appends TIMEZONE_DIRECTIVE when `display_timezone` is a non-UTC zone (docs/agents/language.md).
+#
 # Exit 0 = allow unchanged, or allow with a rewritten prompt. This hook never blocks: the
 # brief guard on the same matcher owns refusal.
 
@@ -113,6 +115,22 @@ if [ "$needs_ponytail" -eq 1 ] && agent_matches_ponytail; then
   case "$prompt" in
     *PONYTAIL_GUARDRAILS*) ;;                          # a workflow already baked it in
     *) add="$add PONYTAIL_GUARDRAILS — ponytail (\`/ponytail:ponytail\`, in Cursor \`/ponytail\`) governs HOW MUCH CODE you write: YAGNI, reuse what this repo already has, stdlib and native platform features before a new dependency, one line before fifty. Three things about THIS workspace it cannot know, and they win wherever they collide with it. (1) TESTS — the repo's own suite (Cypress/Newman/k6, \`cargo test\`, \`scripts/dev.sh test\`) is standing scope, never the single \"one runnable check\" ponytail settles for, and a gate NEVER fails open: no receipt means recorded as not run (docs/agents/loadtest-gate.md). (2) SCOPE — a ticket's acceptance criteria are the contract. The ladder shortens the implementation, never the requirement; anything genuinely out of scope leaves through the handoff \`deferred\`/\`partial\` channel with evidence, never a one-line aside in a reply. (3) ADAPTERS — rung 5 (\"an installed dependency solves it\") never means calling \`gh\`/\`glab\`/the Jira, Slack or SigNoz API directly: the adapter under \`scripts/{vcs,tracker,notify,observability}/\` IS the installed dependency here. Money, auth and PII paths keep their validation and error handling in FULL — laziness stops at the trust boundary. Full text: docs/agents/ponytail.md." ;;
+  esac
+fi
+
+# Display timezone: same local-first rule. UTC (or unset, or a malformed value) is the default
+# behaviour, so nothing is injected. Text identical to resolve-language.sh and night_watch.py.
+extract_tz() { # extract_tz <file>
+  [ -f "$1" ] || return 0
+  sed -n 's/^display_timezone:[[:space:]]*"\{0,1\}\([A-Za-z0-9_+-]\{1,\}\(\/[A-Za-z0-9_+-]\{1,\}\)*\)"\{0,1\}[[:space:]]*\(#.*\)\{0,1\}$/\1/p' "$1" | head -1
+}
+tz=$(extract_tz "$root/workspace.config.local.yaml")
+[ -n "$tz" ] || tz=$(extract_tz "$root/workspace.config.yaml")
+if [ -n "$tz" ] && [ "$tz" != "UTC" ] && [ "$tz" != "Etc/UTC" ]; then
+  city="${tz##*/}"; city="${city//_/ }"
+  case "$prompt" in
+    *TIMEZONE_DIRECTIVE*) ;;                           # a workflow already baked it in
+    *) add="$add TIMEZONE_DIRECTIVE — DISPLAY TIMEZONE = $tz (workspace display_timezone). Every clock time you write for a person — chat, Slack, case report, verdict headline/title/conclusion — is shown first in $tz, then UTC in parentheses: \"14:30 $city (07:30 UTC)\", with the date as \"2026-12-05 14:30 $city (07:30 UTC)\" and the UTC date repeated only when it differs. Convert UTC telemetry times before writing them. Identifiers, query arguments, ISO timestamps inside code, commands, evidence ids and log lines stay exactly as the source gives them." ;;
   esac
 fi
 
