@@ -169,7 +169,7 @@ test_suite:
   max_suite_repair_attempts: 3
 
 build:
-  max_continuation_passes: 3
+  max_continuation_passes: 8
 
 dev_cycle:
   token_budget: 6000000
