@@ -367,3 +367,10 @@ products:
         lang: rust
         green: "unit tests + integration tests passed successfully"
         guardian_focus: "secrets, data-protection"
+
+      - url: git@gitlab.com:bluepicode/ofb/amb-game.git
+        kind: cronjob
+        desc: A Rust batch job that handles fetching games from all aggregators and stores it into the database in daily.
+        lang: rust
+        green: "unit tests + integration tests passed successfully"
+        guardian_focus: "secrets, data-protection"

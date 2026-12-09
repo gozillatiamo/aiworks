@@ -1,5 +1,10 @@
 # ofb-platform — mani projects. path is relative to THIS file dir (mani.d/), so ../agent-db resolves under the workspace root.
 projects:
+  amb-game:
+    desc: "A Rust batch job that handles fetching games from all aggregators and stores it into the database in daily."
+    url: git@gitlab.com:bluepicode/ofb/amb-game.git
+    path: ../amb-game
+    tags: [ofb-platform, rust]
   partition-purging-batch:
     desc: "A Rust batch job that purges the old partitions from the database and prepares the new partitions for the next slot(daily/weekly/monthly)."
     url: git@gitlab.com:bluepicode/ofb/partition-purging-batch.git

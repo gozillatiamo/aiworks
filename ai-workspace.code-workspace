@@ -107,6 +107,10 @@
     {
       "name": "partition-purging-batch",
       "path": "partition-purging-batch"
+    },
+    {
+      "name": "amb-game",
+      "path": "amb-game"
     }
   ],
   "settings": {

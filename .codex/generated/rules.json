@@ -1039,6 +1039,21 @@
       ],
       "sha256": "713fd20a74725b3b5b144069fc8c92f81c68c3d1baa8551fa2312ea94e102224",
       "source": "partition-purging-batch/.claude/rules/coding_standards/tests.md"
+    },
+    {
+      "scopes": [
+        "amb-game/src/**"
+      ],
+      "sha256": "762b9f264ee2fb3c45c927fcdb0057f4af22097c9a530e88f436b2ce369c349c",
+      "source": "amb-game/.claude/rules/coding_standards/standards.md"
+    },
+    {
+      "scopes": [
+        "amb-game/src/tests/**",
+        "amb-game/**/*_test.rs"
+      ],
+      "sha256": "713fd20a74725b3b5b144069fc8c92f81c68c3d1baa8551fa2312ea94e102224",
+      "source": "amb-game/.claude/rules/coding_standards/tests.md"
     }
   ]
 }
