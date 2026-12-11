@@ -43,7 +43,7 @@ A breach mentions people from Tick 1.
 | `new-admin` | auth | an `admin` row created in the window, or `POST /admins` by anyone | `ALERT` |
 | `suspended-active` | auth | a SUSPENDED admin logs in, has traces, or returns to ACTIVE | `ALERT` |
 | `auto-withdraw-change` | payments | any `payment_auto_withdrawal_method` row ACTIVE or changed | `ALERT` |
-| `force-complete` | payments | any force-complete, `/transfer-test`, admin withdraw-create, `P2P/approve` or `dapay/approve` call, except the `P2P/approve` and `dapay/approve` routines in section 6 (cap: `P2P/approve` 10,000 THB, `dapay/approve` 5,000 THB; per-key frequency, behaviour and the high band still watched) | `ALERT` |
+| `force-complete` | payments | any force-complete, `/transfer-test`, admin withdraw-create, or any `POST /admin/player-payment/<provider>/approve` call (`P2P`, `dapay`, any other provider), except the routines in section 6 (cap: 10,000 THB for every payment provider (raised from 5,000 for `dapay` on 2026-12-11, then set for all providers, Night Watch thread request); per-key frequency, behaviour and the high band still watched) | `ALERT` |
 | `big-single` | payments | one COMPLETED DEPOSIT or WITHDRAW of 100,000 THB or more | `ALERT` |
 | `reject-burst` | payments | more than 5 `POST /admin/player-payment/reject` in the window | `ALERT` |
 | `admin-burst` | enumeration | one admin identity over 1500 requests in the window | `ALERT` |
@@ -108,7 +108,7 @@ Do not flag these.
   finding; record the pattern in `state_update.notes` so the next Tick can see it recur.
 - `POST /admin/player-payment/dapay/approve` by any working DM admin while
   `payment_auto_withdrawal_method` DAPAY is ACTIVE (set on 2026-11-24 by an operator, directly in the database):
-  a sanctioned withdrawal flow, each at most 5,000 THB. There is no approver allow-list (dropped on 2026-11-29,
+  a sanctioned withdrawal flow, each at most 10,000 THB (raised from 5,000 on 2026-12-11, Night Watch thread request). There is no approver allow-list (dropped on 2026-11-29,
   Night Watch thread request): an ACTIVE DM admin approving DAPAY for the first time is routine. Do not flag
   the identity and do not ask whether the admin is sanctioned; record the admin id in `state_update.notes`.
   Only the allow-list is dropped, the IP check is not: a new IP still raises, a first-time approver's included.
@@ -116,8 +116,12 @@ Do not flag these.
   row created in the window (`new-admin`, `suspended-active`). Count per hour has no fixed band yet: learn it
   per admin in `state_update.baselines` (about 5 per hour in the first days). Everything else the `P2P/approve`
   routine above still raises applies here unchanged, to detect attack and fraud: the same payment id approved
-  with 200 twice, an amount over 5,000 THB, a new IP, a negative amount, and the full Frequency watch and
+  with 200 twice, an amount over 10,000 THB, a new IP, a negative amount, and the full Frequency watch and
   Behaviour watch.
+- `POST /admin/player-payment/<provider>/approve` on any other payment provider (not `P2P`, not `dapay`): same cap,
+  10,000 THB for all payment providers (Night Watch thread request, 2026-12-11), and the same checks as the
+  `dapay/approve` routine: working ACTIVE DM admin, no new IP, no double 200 on one payment id, no negative amount,
+  full Frequency watch and Behaviour watch. An amount over 10,000 THB is ALERT.
 - OG team scraping on site `OGSP8` ("OGScraping", bulk players `OGSP800000002`..`OGSP800000032`, PGSOFT2
   EurekaLegends, about 32 bets/s): a known sampling script. It drives high CPU on Cloud SQL `agent-prod-ass-2`
   (`shard_2`), seen Oct 22/23, Nov 11/12 and Nov 19. Do not flag this CPU or this traffic alone. Still flag it
