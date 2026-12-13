@@ -74,5 +74,6 @@ When a realm cannot be read, return `BLIND` and name what to re-authenticate:
 - No end-customer personal data in the output: no email, phone, wallet, bank account, national id or name.
   Use identifiers (`*_code`, UUIDs, trace ids) and counts. Internal staff are the exception: for an admin or
   agent actor, identity evidence carries the full id, username, display name and e-mail.
-- A client or admin IP address (IPv4 or IPv6) is evidence, not personal data: write it in full. The categories
-  allowed in full are set by `night_watch.allow_pii` (default: IP addresses).
+- A client or admin IP address (IPv4 or IPv6) is personal data when it is an attacker's or customer's: name it by
+  evidence id and say "foreign IP" or "new IP". The categories allowed in full are set by `night_watch.allow_pii`
+  (default: IP addresses; set `[]` to mask them).
