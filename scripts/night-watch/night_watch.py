@@ -469,20 +469,38 @@ def extract_verdict(stdout, rc):
         out = json.loads(stdout)
     except ValueError:
         return None, "unparseable"
-    if rc != 0 or not isinstance(out, dict) or out.get("is_error"):
+    if not isinstance(out, dict):
         return None, "agent-error"
+    failed = rc != 0 or bool(out.get("is_error"))
+    denied = out.get("permission_denials") or []
+    # A run that finished but had tool calls left unrun (auto-mode check unavailable) exits as an error.
+    # Its Verdict is kept and the unrun calls become a gap: dropping it has silently lost ALERTs.
+    if failed and not (denied and out.get("subtype") == "success"):
+        return None, "agent-error"
+    v = _parse_verdict(out)
+    if v is None:
+        return None, "agent-error" if failed else "unparseable"
+    if failed and isinstance(v, dict):
+        tools = ", ".join(sorted({str(d.get("tool_name")) for d in denied if isinstance(d, dict)}))
+        gaps = v["gaps"] if isinstance(v.get("gaps"), list) else []
+        v["gaps"] = gaps + [{"realm": "permission-check",
+                             "reason": f"{len(denied)} tool call(s) not run: {tools}"}]
+    return v, None
+
+
+def _parse_verdict(out):
     if isinstance(out.get("structured_output"), dict):
-        return out["structured_output"], None
+        return out["structured_output"]
     res = out.get("result")
     if not isinstance(res, str):
-        return None, "unparseable"
+        return None
     blocks = re.findall(r"```json\s*(.*?)```", res, re.S)
     for cand in ([blocks[-1]] if blocks else []) + [res]:
         try:
-            return json.loads(cand), None
+            return json.loads(cand)
         except ValueError:
             continue
-    return None, "unparseable"
+    return None
 
 
 # ── agent launch ─────────────────────────────────────────────────────────────────────────────────
