@@ -62,7 +62,10 @@ posting and counts as FAILED; every post also goes through the adapter's PII gat
 An IP address (IPv4 or IPv6) is evidence in an internal fraud watch, not personal data, and is posted in
 full. The categories that are let through are `night_watch.allow_pii`, a list of detector names from
 `scripts/lib/pii-patterns.txt`; the default is `["ip_address"]`, `[]` restores the strict check, and
-`jwt` and `auth_token` are refused even if listed (a bad list stops the Tick with exit 2). Both checks
+`jwt` and `auth_token` are refused even if listed (a bad list stops the Tick with exit 2). A value of
+those two categories never rejects a Verdict: it is replaced with `[removed]` in the posted fields and a
+`redaction` gap says how many were cut. Their detectors are label-gated and fire on ordinary words (a list
+of column names such as `secret_key, auth_key`), so rejecting cost a whole ALERT for a word. Both checks
 honour it: the Verdict check skips those categories, and the values of those categories found in a post's
 text are added to that post's `PII_SPARE`, so the adapter's gate leaves them alone too. As with every
 other key, a `night_watch:` block in `workspace.config.local.yaml` replaces the shared one whole, so
