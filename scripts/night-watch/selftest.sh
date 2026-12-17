@@ -208,6 +208,10 @@ ck "extract: bare JSON result" "OK" \
 ck "extract: prose only" "unparseable" "$(py 'print(n.extract_verdict(json.dumps({"result":"nothing"}),0)[1])')"
 ck "extract: non-JSON stdout" "unparseable" "$(py 'print(n.extract_verdict("garbage",0)[1])')"
 ck "extract: nonzero exit" "agent-error" "$(py 'print(n.extract_verdict(json.dumps({"result":"{}"}),1)[1])')"
+ck "extract: unrun tool calls keep the Verdict as a gap" "ALERT permission-check" \
+  "$(py 'v=n.extract_verdict(json.dumps({"is_error":True,"subtype":"success","permission_denials":[{"tool_name":"t"}],"result":"{\"state\":\"ALERT\"}"}),1)[0]; print(v["state"], v["gaps"][-1]["realm"])')"
+ck "extract: unrun tool calls without a Verdict" "agent-error" \
+  "$(py 'print(n.extract_verdict(json.dumps({"is_error":True,"subtype":"success","permission_denials":[{"tool_name":"t"}],"result":"boom"}),1)[1])')"
 
 # --- Verdict validation (pure) -----------------------------------------------------------------
 v() { py "print(n.validate(json.loads('''$1''')))"; }
