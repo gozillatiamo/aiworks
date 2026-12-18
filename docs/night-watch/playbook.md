@@ -55,6 +55,7 @@ A breach mentions people from Tick 1.
 | `withdraw-dest-mismatch` | payments | a withdraw paid to an account that differs from the player's registered `player_bank`, AND no `PUT /admin/player-bank` trace for that player after the withdraw request time (with such a trace it is routine) | `ALERT` | yes |
 | `slip-reused` | payments | one slip / `core_transaction_id` applied to more than one player | `ALERT` | yes |
 | `slip-mismatch-flagged` | payments | a manual slip match where the payer account differs from the player's registered account AND the acting identity also matches an auth rule in the same Tick | `ALERT` | yes |
+| `attacker-session-reuse` | auth | an agent or admin identity already named as attacker-held or compromised in an earlier ALERT (state notes, or an account that was locked and is ACTIVE again) has backoffice traces in the window, whether on an existing session (no new `bo_auth_log` row) or a fresh login; a rejected call (`ADA-001`) still counts | `ALERT` | yes |
 | `cross-agency-read` | auth | an agent reads `/agency/<id>/...` of an agency that is not its own and gets 200 | `ALERT` |  |
 | `mid-single` | payments | one COMPLETED DEPOSIT or WITHDRAW of 50,000 THB or more | `SUSPICIOUS` |  |
 | `deposit-account-change` | wallet | a deposit bank record set ACTIVE with an account not seen before | `SUSPICIOUS` |  |
