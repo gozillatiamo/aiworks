@@ -394,6 +394,43 @@ def _posted_strings(v):
                 yield e.get(k, "")
 
 
+CRED_TAIL_RX = re.compile(r"[A-Za-z0-9._~+/=-]{8,}$")
+
+
+def _redact_credentials(v, pats):
+    """Cut credential-shaped values (NEVER_ALLOW) out of the posted and staff fields, in place; return how many.
+    Those detectors are label-gated and fire on ordinary words ("secret_key, auth_key"), so a hit costs the
+    value, never the Verdict: rejecting has lost a whole ALERT to a list of column names."""
+    creds = [(c, rx) for c, rx in pats if c in NEVER_ALLOW]
+    n = 0
+
+    def red(s):
+        nonlocal n
+        if not isinstance(s, str):
+            return s
+        for cat, rx in creds:
+            # "[removed]" is too short to read as a value, so the label kept before it cannot match again.
+            s, k = rx.subn(lambda m: CRED_TAIL_RX.sub("[removed]", m.group(0)) if cat == "auth_token"
+                           else "[removed]", s)
+            n += k
+        return s
+
+    for k in ("headline", "conclusion", "reauth"):
+        if k in v:
+            v[k] = red(v[k])
+    for g in v.get("gaps", []):
+        g["reason"] = red(g["reason"])
+    for f in v["findings"]:
+        f["title"] = red(f["title"])
+        if "rule_id" in f:
+            f["rule_id"] = red(f["rule_id"])
+        for e in f["evidence"]:
+            for k in ("id", "target", "label", "table") + STAFF_FIELDS:
+                if k in e:
+                    e[k] = red(e[k])
+    return n
+
+
 def validate(v, allow=DEFAULT_ALLOW_PII):
     """Return an error string, or None when the Verdict is acceptable.
     allow: PII categories posted in full (night_watch.allow_pii); staff strings also skip e-mail."""
@@ -454,6 +491,11 @@ def validate(v, allow=DEFAULT_ALLOW_PII):
         pats = pii_patterns()
     except OSError:
         return "pii-patterns-missing"
+    cut = _redact_credentials(v, pats)
+    if cut:
+        v.setdefault("gaps", []).append(
+            {"realm": "redaction", "reason": f"{cut} credential-shaped value(s) removed before posting"})
+    # Personal data is still a rejection, and so is a credential the cut above somehow left behind.
     for strings, skip in ((_posted_strings(v), allow), (_staff_strings(v), allow | {"email"})):
         for s in strings:
             s = SERVICE_ACCOUNT_RX.sub("", s)
@@ -469,20 +511,38 @@ def extract_verdict(stdout, rc):
         out = json.loads(stdout)
     except ValueError:
         return None, "unparseable"
-    if rc != 0 or not isinstance(out, dict) or out.get("is_error"):
+    if not isinstance(out, dict):
         return None, "agent-error"
+    failed = rc != 0 or bool(out.get("is_error"))
+    denied = out.get("permission_denials") or []
+    # A run that finished but had tool calls left unrun (auto-mode check unavailable) exits as an error.
+    # Its Verdict is kept and the unrun calls become a gap: dropping it has silently lost ALERTs.
+    if failed and not (denied and out.get("subtype") == "success"):
+        return None, "agent-error"
+    v = _parse_verdict(out)
+    if v is None:
+        return None, "agent-error" if failed else "unparseable"
+    if failed and isinstance(v, dict):
+        tools = ", ".join(sorted({str(d.get("tool_name")) for d in denied if isinstance(d, dict)}))
+        gaps = v["gaps"] if isinstance(v.get("gaps"), list) else []
+        v["gaps"] = gaps + [{"realm": "permission-check",
+                             "reason": f"{len(denied)} tool call(s) not run: {tools}"}]
+    return v, None
+
+
+def _parse_verdict(out):
     if isinstance(out.get("structured_output"), dict):
-        return out["structured_output"], None
+        return out["structured_output"]
     res = out.get("result")
     if not isinstance(res, str):
-        return None, "unparseable"
+        return None
     blocks = re.findall(r"```json\s*(.*?)```", res, re.S)
     for cand in ([blocks[-1]] if blocks else []) + [res]:
         try:
-            return json.loads(cand), None
+            return json.loads(cand)
         except ValueError:
             continue
-    return None, "unparseable"
+    return None
 
 
 # ── agent launch ─────────────────────────────────────────────────────────────────────────────────

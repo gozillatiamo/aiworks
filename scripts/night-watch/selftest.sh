@@ -208,6 +208,10 @@ ck "extract: bare JSON result" "OK" \
 ck "extract: prose only" "unparseable" "$(py 'print(n.extract_verdict(json.dumps({"result":"nothing"}),0)[1])')"
 ck "extract: non-JSON stdout" "unparseable" "$(py 'print(n.extract_verdict("garbage",0)[1])')"
 ck "extract: nonzero exit" "agent-error" "$(py 'print(n.extract_verdict(json.dumps({"result":"{}"}),1)[1])')"
+ck "extract: unrun tool calls keep the Verdict as a gap" "ALERT permission-check" \
+  "$(py 'v=n.extract_verdict(json.dumps({"is_error":True,"subtype":"success","permission_denials":[{"tool_name":"t"}],"result":"{\"state\":\"ALERT\"}"}),1)[0]; print(v["state"], v["gaps"][-1]["realm"])')"
+ck "extract: unrun tool calls without a Verdict" "agent-error" \
+  "$(py 'print(n.extract_verdict(json.dumps({"is_error":True,"subtype":"success","permission_denials":[{"tool_name":"t"}],"result":"boom"}),1)[1])')"
 
 # --- Verdict validation (pure) -----------------------------------------------------------------
 v() { py "print(n.validate(json.loads('''$1''')))"; }
@@ -244,6 +248,19 @@ has "pii: bank account in finding title rejected" "pii-in-verdict (bank_account)
 reset; say '{"state":"OK","headline":"mail jane@example.com","findings":[],"gaps":[]}'; tick 2026-01-01T10:00:00 >/dev/null
 hasnt "pii: never posted" "jane@example.com" "$(sends)"
 has "pii: tick is FAILED" "pii-in-verdict" "$(sends)"
+
+# --- a credential-shaped value is cut out, the Verdict is kept ---------------------------------
+CREDV='{"state":"OK","headline":"h","findings":[],"gaps":[{"realm":"other","reason":"site keys (secret_key, auth_key, signature_key) were read"}]}'
+ck "cred: a list of column names keeps the Verdict, value cut, gap added" "None site keys (secret_key, [removed], signature_key) were read redaction" \
+  "$(py "v=json.loads('''$CREDV'''); r=n.validate(v); print(r, v['gaps'][0]['reason'], v['gaps'][-1]['realm'])")"
+ck "cred: a jwt in a finding title is cut" "None got [removed] back" \
+  "$(py "v=json.loads('''$(verdict ALERT fixed ALERT)'''); v['findings'][0]['title']='got eyJhbGciOiJI.eyJzdWIiOiIx.SflKxwRJSMeKKF2Q back'; r=n.validate(v); print(r, v['findings'][0]['title'])")"
+ck "cred: an e-mail beside a credential is still rejected" "pii-in-verdict (email)" \
+  "$(v '{"state":"OK","headline":"password hunter_two99 of jane@example.com","findings":[],"gaps":[]}')"
+reset; say '{"state":"OK","headline":"login used access_token Zx9Qm4Lp7Kt2Vb8N today","findings":[],"gaps":[]}'; tick 2026-01-01T10:00:00 >/dev/null
+hasnt "cred: the value is never posted" "Zx9Qm4Lp7Kt2Vb8N" "$(sends)"
+hasnt "cred: the tick is not FAILED" "pii-in-verdict" "$(sends)"
+has "cred: the tick is logged with the cut headline" "access_token [removed] today" "$(tlog)"
 
 # --- an IP address is evidence, not personal data (night_watch.allow_pii) ----------------------
 IPT='{"state":"ALERT","headline":"@H@","conclusion":"@C@","findings":[{"rule":"fixed","rule_id":"r1","severity":"ALERT","realm":"payments","title":"@T@","evidence":[{"kind":"log","id":"@I@","label":"@L@","target":"@G@"}]}],"gaps":[],"brief_en":"b"}'
