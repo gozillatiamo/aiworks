@@ -17,6 +17,8 @@ import fcntl
 import json
 import os
 import re
+import shlex
+import shutil
 import signal
 import stat
 import subprocess
@@ -32,7 +34,7 @@ ROOT = HERE.parent.parent
 NWDIR = ROOT / "agent_logs" / "night-watch"
 LEARN_TICKS = 24
 RETAIN_DAYS = 7
-KEEP = {"state.json", "tick.lock", "ticks.log", "resolved.json"}
+KEEP = {"state.json", "tick.lock", "ticks.log", "resolved.json", "revokes.jsonl"}
 RESOLVE_DAYS, AGG_DAYS = 7, 1  # aggregate-only evidence names no occurrence, so it lives 1 day
 AGGREGATE = {"metric", "config"}
 MAX_RESOLVED, MAX_RES_IDS, MAX_RES_NOTE = 200, 50, 200
@@ -52,6 +54,7 @@ EVIDENCE_ROLES = ("admin", "agent", "player", "service", "unknown")
 EMAIL_RX = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # A UUID, or a hex run that holds a letter (trace id, span id, hash): never a personal value, but its digits
 # trip the shape detectors (a 32-hex trace id reads as a BTC address, `<table>_bank_account <uuid>` as an account).
+UUID_RX = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 MACHINE_ID_RX = re.compile(r"\b(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?=[0-9a-f]*[a-f])[0-9a-f]{8,32})\b")
 # A cloud service account is a machine identity, named in a gap when a datasource refuses it: not a person's e-mail.
 SERVICE_ACCOUNT_RX = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*\bgserviceaccount\.com\b")
@@ -72,6 +75,16 @@ STR = {
         "blind": "🙈 *BLIND {hm}* — re-authenticate: {reauth}",
         "resolved_only": "only cases already marked resolved ({n})",
         "resolved": "_Already marked resolved, not repeated: {n}_",
+        "rv_would": "🔎 Auto-revoke (report only) would revoke sessions: {role} `{id}`",
+        "rv_ok": "🔒 Auto-revoke ran: {role} `{id}`{counts}, revoked {k} time(s)",
+        "rv_counts": " — {d} key(s) deleted, {l} left",
+        "rv_fail": "⚠️ Auto-revoke did NOT run for {role} `{id}`: {why}. Run it yourself: {cmd} {who}",
+        "rv_nobo": "⚠️ admin `{id}`: no bo_user_id, not revoked {who}",
+        "rv_nobo_agent": "ℹ️ agent `{id}`: no bo_user_id, backoffice user sessions not revoked",
+        "rv_over": "⚠️ Auto-revoke: {n} accounts match, over the cap of {cap}: nothing revoked {who}",
+        "rv_hint": "ℹ️ Would revoke if {rule} were marked for Auto-revoke: {role} `{id}`",
+        "rv_internal": "⚠️ Auto-revoke did NOT run: internal error {who}",
+        "rv_lock": "Revoking ends sessions only, it does not change the account status: please lock the account.",
     },
     "th": {
         "day": "Night Watch {date}",
@@ -86,6 +99,16 @@ STR = {
         "blind": "🙈 *BLIND {hm}* — ต้องยืนยันตัวตนใหม่: {reauth}",
         "resolved_only": "มีแต่เคสที่ตรวจแล้วว่าปลอดภัย ({n})",
         "resolved": "_เคสที่ตรวจแล้วว่าปลอดภัย ไม่แจ้งซ้ำ: {n}_",
+        "rv_would": "🔎 Auto-revoke (โหมดรายงาน) จะเพิกถอน session: {role} `{id}`",
+        "rv_ok": "🔒 Auto-revoke ทำงานแล้ว: {role} `{id}`{counts}, เพิกถอนแล้ว {k} ครั้ง",
+        "rv_counts": " — ลบ {d} key, เหลือ {l}",
+        "rv_fail": "⚠️ Auto-revoke ไม่ได้ทำงานสำหรับ {role} `{id}`: {why}. ให้คนรันเอง: {cmd} {who}",
+        "rv_nobo": "⚠️ admin `{id}`: ไม่มี bo_user_id จึงไม่ได้เพิกถอน {who}",
+        "rv_nobo_agent": "ℹ️ agent `{id}`: ไม่มี bo_user_id จึงไม่ได้เพิกถอน session ของ backoffice user",
+        "rv_over": "⚠️ Auto-revoke: พบ {n} บัญชี เกินเพดาน {cap}: ไม่ได้เพิกถอนเลย {who}",
+        "rv_hint": "ℹ️ จะเพิกถอนถ้า {rule} ถูกทำเครื่องหมาย Auto-revoke: {role} `{id}`",
+        "rv_internal": "⚠️ Auto-revoke ไม่ได้ทำงาน: เกิดข้อผิดพลาดภายใน {who}",
+        "rv_lock": "การเพิกถอนแค่ตัด session ไม่ได้เปลี่ยนสถานะบัญชี: กรุณาล็อกบัญชี",
     },
 }
 
@@ -219,9 +242,28 @@ def load_config():
         allow = allowed_pii(raw.get("allow_pii"))
     except OSError:
         raise ConfigError("allow_pii: scripts/lib/pii-patterns.txt is missing")
+    mode = raw.get("auto_revoke", "off")
+    if mode not in ("off", "report", "apply"):
+        raise ConfigError("auto_revoke must be off, report or apply")
+    try:
+        command = json.loads(raw.get("revoke_command", "[]").replace("'", '"'))
+        cap, rto = int(raw.get("revoke_cap", "20")), int(raw.get("revoke_timeout_seconds", "180"))
+    except ValueError:
+        raise ConfigError("revoke_command must be a JSON list; revoke_cap and revoke_timeout_seconds integers")
+    if not isinstance(command, list) or not all(isinstance(x, str) and x for x in command):
+        raise ConfigError("revoke_command must be a list of strings")
+    if mode != "off" and not command:
+        raise ConfigError("auto_revoke is on but revoke_command is not set")
+    if not (1 <= cap <= 500) or not (10 <= rto <= timeout * 60):
+        raise ConfigError("revoke_cap must be 1..500 and revoke_timeout_seconds 10..tick_timeout_minutes*60")
+    flags = [raw.get("revoke_agent_flag", "--agent"), raw.get("revoke_bo_user_flag", "--bo-user")]
+    if not all(re.fullmatch(r"--?[A-Za-z][\w-]*", x) for x in flags):
+        raise ConfigError("revoke_agent_flag and revoke_bo_user_flag must look like --name")
     return {
         "channel": channel, "interval": interval, "timeout": timeout, "mention": mention,
         "allow_pii": allow,
+        "revoke": {"mode": mode, "command": command, "cap": cap, "timeout": rto,
+                   "agent_flag": flags[0], "bo_flag": flags[1]},
         "playbook": raw.get("playbook", "docs/night-watch/playbook.md"),
         "hours": (parse_hm(m[1]), parse_hm(m[2])), "lang": lang, "tz": tz,
         "active": m[0],
@@ -269,7 +311,7 @@ def missed_slots(last, slot, cfg):
 def fresh_state():
     return {"version": 1, "ticks_ok": 0, "last_slot": None, "last_success_slot": None,
             "day": {"date": None, "parent_ts": None}, "blind": {"active": False},
-            "failures": {"consecutive": 0}, "baselines": {}, "notes": []}
+            "failures": {"consecutive": 0}, "baselines": {}, "notes": [], "revokes": {}}
 
 
 def say(line):
@@ -371,6 +413,8 @@ def _clean_evidence(e):
         return False
     if "label" in e:
         e["label"] = e["label"][:MAX_LABEL]
+    if not (_is_staff(e) and isinstance(e.get("bo_user_id"), str) and UUID_RX.fullmatch(e["bo_user_id"])):
+        e.pop("bo_user_id", None)
     if not _is_staff(e):
         for k in STAFF_FIELDS:
             e.pop(k, None)
@@ -595,6 +639,8 @@ def launch(cfg, prompt):
     argv = [claude, "-p", prompt, "--agent", "oncall", "--output-format", "json",
             "--json-schema", (HERE / "verdict.schema.json").read_text(encoding="utf-8"),
             "--disallowedTools", *DISALLOW, f"Edit(/{NWDIR}/**)", f"Write(/{NWDIR}/**)"]
+    if cfg["revoke"]["command"]:
+        argv.append(f"Bash(*{Path(cfg['revoke']['command'][0]).name}*)")
     secs = float(os.environ.get("NIGHT_WATCH_TIMEOUT_SEC") or cfg["timeout"] * 60)
     try:
         p = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -777,7 +823,112 @@ def staff_values(findings):
     return [e[k] for e in _posted_evidence(findings) if _is_staff(e) for k in STAFF_FIELDS if e.get(k)]
 
 
-def deliver(poster, v, st):
+def marked_rules(path):
+    """rule_ids whose Playbook table row has `yes` in an `auto_revoke` column (found by header name).
+    Only the Playbook marks a rule: nothing in a Verdict can."""
+    out, cols = set(), None
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for ln in lines:
+        if not ln.lstrip().startswith("|"):
+            cols = None
+            continue
+        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+        if cols is None:
+            low = [c.casefold() for c in cells]
+            cols = (low.index("rule_id"), low.index("auto_revoke")) if {"rule_id", "auto_revoke"} <= set(low) else False
+        elif cols and len(cells) > max(cols) and cells[cols[1]].strip("`").casefold() == "yes":
+            out.add(cells[cols[0]].strip("`").casefold())
+    return out
+
+
+def _revoke_run(rc, argv):
+    """(ok, reason, counts): counts are (deleted, left) summed from the command's own output, or None."""
+    secs = float(os.environ.get("NIGHT_WATCH_REVOKE_TIMEOUT_SEC") or rc["timeout"])
+    try:
+        p = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, start_new_session=True)
+    except OSError:
+        return False, "command missing or not executable", None
+    try:
+        out, err = p.communicate(timeout=secs)
+    except subprocess.TimeoutExpired:
+        _kill(p)
+        return False, f"timeout after {secs:g}s", None
+    if p.returncode != 0:
+        return False, "cloud login expired" if "gcloud auth login" in err else f"exit {p.returncode}", None
+    hits = re.findall(r"(\d+) key\(s\) deleted, (\d+) left", out)
+    return True, "", (sum(int(a) for a, _ in hits), sum(int(b) for _, b in hits)) if hits else None
+
+
+def revoke_step(poster, v, st, slot):
+    """Auto-revoke for the Verdict's marked fixed rules: {"lines": [...]} for the post, or None.
+    Targets are only the evidence identities (UUID ids); the command runs here, never in the agent."""
+    rc, t, cfg = poster.cfg["revoke"], poster.t, poster.cfg
+    if rc["mode"] == "off" or v["state"] not in RANK:
+        return None
+    marked = marked_rules(ROOT / cfg["playbook"])
+    todo, lines, acting = {}, [], False
+
+    def add(line):
+        if line not in lines:
+            lines.append(line)
+
+    for f in v["findings"]:
+        staff = [e for e in f["evidence"] if _is_staff(e) and UUID_RX.fullmatch(e["id"])]
+        rule = str(f.get("rule_id") or f["rule"])
+        if f["rule"] == "fixed" and _rule_key(f) in marked:
+            for e in staff:
+                if e["role"] == "admin" and not e.get("bo_user_id"):
+                    add(t["rv_nobo"].format(id=e["id"], who=poster.mentions).strip())
+                    acting = True
+                else:
+                    todo.setdefault((e["role"], e["id"]), (e.get("bo_user_id"), rule))
+        elif f["severity"] == "ALERT" and f["realm"] == "auth":
+            for e in staff:
+                add(t["rv_hint"].format(role=e["role"], id=e["id"], rule=_code(rule)))
+    if len(todo) > rc["cap"]:
+        add(t["rv_over"].format(n=len(todo), cap=rc["cap"], who=poster.mentions).strip())
+        todo, acting = {}, True
+    base = [str(ROOT / c) if i == 0 and "/" in c else c for i, c in enumerate(rc["command"])]
+    for (role, ident), (bo, rule) in todo.items():
+        acting = True
+        flags = ([rc["agent_flag"], ident] if role == "agent" else []) + ([rc["bo_flag"], bo] if bo else [])
+        shown = shlex.join([*rc["command"], *flags])
+        if rc["mode"] == "report":
+            add(t["rv_would"].format(role=role, id=ident))
+        else:
+            ok, why, n = _revoke_run(rc, [*base, *flags])
+            with open(NWDIR / "revokes.jsonl", "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"at": slot.isoformat(), "role": role, "id": ident, "bo_user_id": bo,
+                                     "rule_id": rule, "ok": ok, "reason": why,
+                                     "deleted": n[0] if n else None, "left": n[1] if n else None}) + "\n")
+            if ok:
+                rec = st["revokes"].setdefault(ident, {"count": 0})
+                rec["count"] += 1
+                rec["last"] = slot.isoformat()
+                add(t["rv_ok"].format(role=role, id=ident, k=rec["count"],
+                                      counts=t["rv_counts"].format(d=n[0], l=n[1]) if n else ""))
+            else:
+                add(t["rv_fail"].format(role=role, id=ident, why=why, cmd=_code(shown), who=poster.mentions).strip())
+        if role == "agent" and not bo:
+            add(t["rv_nobo_agent"].format(id=ident))
+    if acting:
+        add(t["rv_lock"])
+    return {"lines": lines} if lines else None
+
+
+def revoke_safe(poster, v, st, slot):
+    """revoke_step that can never fail the Tick."""
+    try:
+        return revoke_step(poster, v, st, slot)
+    except Exception:
+        return {"lines": [poster.t["rv_internal"].format(who=poster.mentions).strip()]}
+
+
+def deliver(poster, v, st, rv=None):
     """Post a valid Verdict; update counters in st. Returns the ts logged."""
     t, hm, state = poster.t, poster.hm, v["state"]
     learning = st["ticks_ok"] < LEARN_TICKS
@@ -800,7 +951,8 @@ def deliver(poster, v, st):
     counts = " · ".join(f"{DOT[s]} {s} {n}" for s in ("ALERT", "SUSPICIOUS")
                         if (n := sum(f["severity"] == s for f in v["findings"])))
     lines = [f"{ICON[state]} *{state} {hm}* {who}".strip(), f"*{v['headline']}*", counts,
-             *finding_lines(v["findings"], learning, t, ui_links(v["findings"])), ""]
+             *finding_lines(v["findings"], learning, t, ui_links(v["findings"])), "",
+             *((rv["lines"] + [""]) if rv else [])]
     if v.get("conclusion"):
         lines.append(f"*{t['conclusion']}:* {v['conclusion']}")
     if v.get("suppressed"):
@@ -879,6 +1031,7 @@ def _tick_locked(cfg, t, slot):
                 elif verdict["state"] in ("SUSPICIOUS", "ALERT"):
                     dropped = apply_resolutions(verdict, res)
 
+    rv = revoke_safe(poster, verdict, st, slot) if verdict is not None else None
     stamp = slot.strftime("%Y%m%dT%H%M")
     (NWDIR / "verdicts").mkdir(exist_ok=True)
     vfile = NWDIR / "verdicts" / f"{stamp}.json"
@@ -887,7 +1040,7 @@ def _tick_locked(cfg, t, slot):
         up = verdict.get("state_update")
         if up is not None and verdict["state"] != "BLIND":
             st["baselines"], st["notes"] = up.get("baselines", {}), up.get("notes", [])
-        ts = deliver(poster, verdict, st)
+        ts = deliver(poster, verdict, st, rv)
         if verdict["state"] != "BLIND":
             st["last_success_slot"] = slot.isoformat()
         tlog(slot, verdict["state"], verdict["headline"] + (f" (resolved earlier: {dropped})" if dropped else ""),
@@ -916,6 +1069,9 @@ def preflight(cfg):
     if not any(os.access(Path(d) / claude, os.X_OK) for d in os.environ.get("PATH", "").split(":")) \
             and not os.access(claude, os.X_OK):
         missing.append("claude is not on PATH")
+    rv = cfg["revoke"]
+    if rv["mode"] == "apply" and not (os.access(ROOT / rv["command"][0], os.X_OK) or shutil.which(rv["command"][0])):
+        missing.append(f"revoke_command is not executable: {rv['command'][0]}")
     return missing
 
 

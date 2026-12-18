@@ -654,6 +654,12 @@ night_watch:
   mention: []                      # chat member ids mentioned on SUSPICIOUS, ALERT and the first BLIND, e.g. ["U00000000000"]
   tick_timeout_minutes: 20         # a Tick still running after this is killed and reported as FAILED
   allow_pii: ["ip_address"]        # PII categories posted IN FULL (detector names from scripts/lib/pii-patterns.txt); [] = reject all; jwt/auth_token refused
+  auto_revoke: off                 # off | report | apply — the script (never the agent) revokes sessions for identity evidence of a Playbook rule marked `yes` in its `auto_revoke` column
+  revoke_command: []               # JSON list, e.g. ["path/to/revoke.sh", "--apply"]; required unless auto_revoke is off
+  revoke_agent_flag: "--agent"     # flag that carries an agent id
+  revoke_bo_user_flag: "--bo-user" # flag that carries a bo_user_id
+  revoke_cap: 20                   # more matching accounts than this in one Tick: revoke none, mention people (1..500)
+  revoke_timeout_seconds: 180      # per revoke command call (10..tick_timeout_minutes*60)
 
 
 # ── Voice (scripts/voice/) — spoken acknowledgements, milestones, dictation ────

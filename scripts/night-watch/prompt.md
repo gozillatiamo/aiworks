@@ -24,6 +24,7 @@ whose evidence ids are all inside one of these, with the same realm and rule and
 Rules
 - Production only: pass the production label on every observability `--env` and triage `env` call.
 - Read-only. Never call a deployed endpoint (no curl, wget or HTTP client). Never write to any system.
+  You never revoke anything yourself: the Night Watch script alone may revoke sessions for a rule the Playbook marks.
 - Never write under `agent_logs/night-watch/`. Marking a case resolved is a person's decision, never yours.
 - Never post, comment, create tickets or open PR/MRs. The Night Watch script owns all posting; those tools are disabled.
 - A denied or failed tool is a gap for that realm: put it in `gaps` with the reason. Do not work around a denial.
@@ -47,6 +48,10 @@ Rules
     `label` (what it is, at most 80 characters, in the post language) and a `target` (where it lives: database
     target, service, dashboard or config key). A `row` adds `table`. An `identity` adds `role`
     (admin, agent, player, service, unknown) and, for admin or agent, `username`, `name`, `email`.
+    For a finding about a backoffice identity give evidence `kind: identity` with the correct `role`, `id` =
+    `agent.id` for an agent or `admin.id` for an admin, and `bo_user_id` (the full backoffice user UUID)
+    whenever you can read it. When you cannot name who acted, write "actor unknown" in the title and leave the
+    identity out.
     `id` is the bare, complete identifier and nothing else: no table or key name in front of it (that goes in
     `table` or `target`), never a prefix. Trace ids are turned into links by the script.
   - `conclusion`: required unless the state is `OK`. Two or three plain sentences: what this most likely

@@ -101,6 +101,24 @@ ignored. The script drops it, not the agent, and the state is recomputed.
 - Count findings that cite fresh sample trace ids each Tick are not matched. A routine pattern belongs
   in the Playbook's known routine, not in a resolution.
 
+## Auto-revoke
+
+The script, never the agent, can revoke backoffice sessions for the identities in a finding's evidence.
+- Config (flat under `night_watch:`): `auto_revoke` (`off` default, `report`, `apply`), `revoke_command` (JSON list),
+  `revoke_agent_flag`, `revoke_bo_user_flag`, `revoke_cap` (default 20), `revoke_timeout_seconds` (default 180).
+  The agent is denied that command in its tool list.
+- Mark: only the Playbook marks a rule. The fixed-rules table needs a column headed `auto_revoke`; a row with `yes`
+  is marked. A Verdict cannot mark anything.
+- Targets: evidence `kind: identity`, role `admin` or `agent`, UUID id. Agent: `--agent <id>` plus `--bo-user
+  <bo_user_id>` when given. Admin: only with `bo_user_id`; without it the post says "not revoked".
+- Cap: more accounts than `revoke_cap` in one Tick revokes none and mentions people. `report` posts what would run.
+  A finding dropped as a Resolved case never revokes. An unmarked ALERT in realm `auth` gets a "would revoke if
+  marked" line in every mode but `off`.
+- Every matching Tick revokes again; the post shows the per-identity count (kept in `state.json`).
+- A failed revoke never fails the Tick: the Verdict posts with a "did NOT run" line, a mention and the command to run.
+- A revoke does not lock the account; the post asks a person to do that.
+- Every attempt is appended to `revokes.jsonl`; retention keeps it.
+
 ## Files (git-ignored, under `agent_logs/night-watch/`)
 
 - `state.json`: counters, the day's parent message, learned `baselines` and `notes`. A corrupt file is

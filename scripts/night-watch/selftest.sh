@@ -761,5 +761,121 @@ cfg "" "" 'display_timezone: Mars/Olympus'
 has "TZ4 brief ignores an invalid zone" "agent_logs/night-watch/verdicts/20260101T1000.json" "$(brief 10:00)"
 cfg
 
+# --- Auto-revoke -------------------------------------------------------------------------------------
+# Stub revoke command: logs argv, prints one counts line per uuid (plus an IP the post must never carry).
+cat > "$T/scripts/revoke" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FX/revoke.argv"
+[[ -n "${FAKE_REVOKE_SLEEP:-}" ]] && exec sleep "$FAKE_REVOKE_SLEEP"
+[[ -n "${FAKE_REVOKE_STDERR:-}" ]] && echo "$FAKE_REVOKE_STDERR" >&2
+echo "target:  prod at 10.0.0.1:6379"
+for a in "$@"; do [[ "$a" =~ ^[0-9a-f]{8}- ]] && echo "revoked  x $a: 2 key(s) deleted, 0 left"; done
+exit "${FAKE_REVOKE_EXIT:-0}"
+EOF
+chmod +x "$T/scripts/revoke"
+A1=11111111-1111-1111-1111-111111111111; A2=22222222-2222-2222-2222-222222222222
+B1=33333333-3333-3333-3333-333333333333; B2=44444444-4444-4444-4444-444444444444
+rvcfg() { cfg 00:00-23:59 "auto_revoke: ${1:-apply}"$'\n''  revoke_command: ["scripts/revoke", "--apply"]'"${2:+$'\n'  $2}"; }
+pb() { # marked rule ids... ; `other` is always listed unmarked
+  { echo '## 4. Fixed rules'; echo; echo '| rule_id | realm | condition | severity | auto_revoke |'; echo '|---|---|---|---|---|'
+    for r in "$@"; do echo "| \`$r\` | auth | c | \`ALERT\` | yes |"; done
+    echo '| `other` | auth | c | `ALERT` | no |'; } > "$T/docs/night-watch/playbook.md"; }
+idf() { # rule severity role id [bo_user_id] -> fixed finding with one identity item
+  local bo=""; [[ -n "${5:-}" ]] && bo=",\"bo_user_id\":\"$5\""
+  echo '{"rule":"fixed","rule_id":"'"$1"'","severity":"'"$2"'","realm":"auth","title":"t","evidence":[{"kind":"identity","role":"'"$3"'","id":"'"$4"'","label":"l","target":"mad"'"$bo"'}]}'
+}
+rvt() { reset; rm -f "$FX/revoke.argv"; say "$(vx "${ST:-ALERT}" "$@")"; tick "${AT2:-2026-01-01T10:00:00}"; }
+rvargv() { cat "$FX/revoke.argv" 2>/dev/null; }
+pb mark-rule; rvcfg apply
+
+ck "V1 apply: agent with bo_user_id exits 0" 0 "$(rvt "$(idf mark-rule ALERT agent $A1 $B1)")"
+ck "V1 argv has agent and bo-user flags" "--apply --agent $A1 --bo-user $B1" "$(rvargv)"
+has "V1 post reports the counts from the command" "4 key(s) deleted, 0 left" "$(sends)"
+has "V1 post counts the revoke" "revoked 1 time(s)" "$(sends)"
+has "V1 post asks a person to lock the account" "please lock the account" "$(sends)"
+hasnt "V1 post never carries the command's IP" "10.0.0.1" "$(sends)"
+has "V1 state keeps the count" '"count": 1' "$(cat "$NWD/state.json")"
+has "V1 attempt logged" '"ok": true' "$(cat "$NWD/revokes.jsonl")"
+has "V1 attempt logs the id" "$A1" "$(cat "$NWD/revokes.jsonl")"
+has "V15 revoke command is in the agent's disallowed tools" "Bash(*revoke*)" "$(cat "$FX/claude.argv")"
+
+rvt "$(idf mark-rule ALERT agent $A1)" >/dev/null
+ck "V2 agent without bo_user_id: agent flag only" "--apply --agent $A1" "$(rvargv)"
+has "V2 post says no bo_user_id" "no bo_user_id" "$(sends)"
+rvt "$(idf mark-rule ALERT admin $A1 $B1)" >/dev/null
+ck "V3 admin with bo_user_id: bo-user flag only" "--apply --bo-user $B1" "$(rvargv)"
+rvt "$(idf mark-rule ALERT admin $A1)" >/dev/null
+ck "V4 admin without bo_user_id: nothing runs" "" "$(rvargv)"
+has "V4 post says not revoked" "no bo_user_id, not revoked" "$(sends)"
+hasnt "V4 never claims success" "Auto-revoke ran" "$(sends)"
+rvt "$(idf mark-rule ALERT agent not-a-uuid)" >/dev/null
+ck "V5 non-UUID id: nothing runs" "" "$(rvargv)"
+rvt "$(idf mark-rule ALERT player $A1)" >/dev/null
+ck "V6 role player ignored" "" "$(rvargv)"
+rvt "$(idf mark-rule ALERT agent $A1 not-a-uuid)" >/dev/null
+ck "V7 non-UUID bo_user_id dropped" "--apply --agent $A1" "$(rvargv)"
+rvt "$(idf other ALERT agent $A1 $B1)" >/dev/null
+ck "V8 unmarked rule: nothing runs" "" "$(rvargv)"
+has "V8 unmarked ALERT in auth: would-revoke hint" "Would revoke if \`other\` were marked" "$(sends)"
+ST=SUSPICIOUS rvt "$(idf mark-rule SUSPICIOUS agent $A1)" >/dev/null
+rvgot="$(rvargv)"
+ck "V8b marked rule at SUSPICIOUS still revokes" "--apply --agent $A1" "$rvgot"
+rvt "$(idf mark-rule ALERT agent $A1 $B1)" "$(idf mark-rule ALERT agent $A1 $B1)" >/dev/null
+ck "V9 same identity twice is revoked once" 1 "$(rvargv | wc -l | tr -d ' ')"
+rvt "$(idf mark-rule ALERT agent $A1)" "$(idf mark-rule ALERT agent $A2)" >/dev/null
+ck "V9b two identities, two runs" 2 "$(rvargv | wc -l | tr -d ' ')"
+
+pb; rvt "$(idf mark-rule ALERT agent $A1 $B1)" >/dev/null
+ck "V10 a Verdict cannot mark a rule: Playbook has no mark" "" "$(rvargv)"
+printf '| rule_id | realm | condition | severity |\n|---|---|---|---|\n| `mark-rule` | auth | c | `ALERT` |\n' > "$T/docs/night-watch/playbook.md"
+rvt "$(idf mark-rule ALERT agent $A1 $B1)" >/dev/null
+ck "V11 Playbook without an auto_revoke column revokes nothing" "" "$(rvargv)"
+pb mark-rule
+
+rvcfg report; rvt "$(idf mark-rule ALERT agent $A1 $B1)" >/dev/null
+ck "V12 report: nothing runs" "" "$(rvargv)"
+has "V12 report: post says what would be revoked" "would revoke sessions: agent \`$A1\`" "$(sends)"
+rvcfg off; rvt "$(idf mark-rule ALERT agent $A1 $B1)" "$(idf other ALERT agent $A2)" >/dev/null
+ck "V13 off: nothing runs" "" "$(rvargv)"
+hasnt "V13 off: post is silent about Auto-revoke" "revoke" "$(sends)"
+rvcfg apply "revoke_cap: 1"; rvt "$(idf mark-rule ALERT agent $A1)" "$(idf mark-rule ALERT agent $A2)" >/dev/null
+ck "V14 over the cap: nothing runs" "" "$(rvargv)"
+has "V14 post says so and mentions people" "over the cap of 1: nothing revoked <@U1>" "$(sends)"
+
+rvcfg apply; F1="$(idf mark-rule ALERT agent $A1 $B1)"
+FAKE_REVOKE_EXIT=1 rvt "$F1" >/dev/null
+ck "V16 failing command: Tick still posts" "1" "$(nsends | awk '{print ($1>=2)}')"
+has "V16 post says it did NOT run, with the exit" "did NOT run for agent \`$A1\`: exit 1" "$(sends)"
+has "V16 post gives the command to run" "scripts/revoke --apply --agent $A1 --bo-user $B1" "$(sends)"
+has "V16 post mentions people" "<@U1>" "$(sends)"
+has "V16 the Verdict itself still posted" "ALERT" "$(sends)"
+has "V16 failure logged" '"ok": false' "$(cat "$NWD/revokes.jsonl")"
+hasnt "V16 a failure counts nothing" '"count"' "$(cat "$NWD/state.json")"
+FAKE_REVOKE_STDERR="run gcloud auth login" FAKE_REVOKE_EXIT=1 rvt "$F1" >/dev/null
+has "V17 expired cloud login named" "cloud login expired" "$(sends)"
+NIGHT_WATCH_REVOKE_TIMEOUT_SEC=1 FAKE_REVOKE_SLEEP=20 rvt "$F1" >/dev/null
+has "V18 timeout reported, Tick finished" "did NOT run for agent \`$A1\`: timeout after 1s" "$(sends)"
+mv "$T/scripts/revoke" "$T/scripts/revoke.off"; rvt "$F1" >/dev/null; mv "$T/scripts/revoke.off" "$T/scripts/revoke"
+has "V19 missing command reported, Tick finished" "command missing or not executable" "$(sends)"
+rvcfg apply; sed -i.bak '/revoke_command/d' "$T/workspace.config.yaml"; rm -f "$T/workspace.config.yaml.bak"
+ck "V20 apply without a command is a config error" 2 "$(rvt "$F1")"
+rvcfg bogus; ck "V20b unknown mode is a config error" 2 "$(rvt "$F1")"
+rvcfg apply "revoke_cap: 0"; ck "V20c bad cap is a config error" 2 "$(rvt "$F1")"
+rvcfg apply "revoke_agent_flag: bad flag"; ck "V20d bad flag is a config error" 2 "$(rvt "$F1")"
+
+rvcfg apply; rvt "$F1" >/dev/null; tick 2026-01-01T11:00:00 >/dev/null
+ck "V21 repeat Tick revokes again" 2 "$(rvargv | wc -l | tr -d ' ')"
+has "V21 count in the post" "revoked 2 time(s)" "$(sendn 3)"
+rvcfg off; reset; say "$(vx ALERT "$F1")"; tick 2026-01-01T10:00:00 >/dev/null
+nw resolve latest 1 --alert --note known >/dev/null
+rvcfg apply; rm -f "$FX/revoke.argv"; tick 2026-01-01T11:00:00 >/dev/null
+ck "V22 a finding dropped as Resolved does not revoke" "" "$(rvargv)"
+rvcfg apply; reset; say "$(vx ALERT "$F1")"; tick 2026-01-01T10:00:00 >/dev/null
+touch -t 202512010000 "$NWD/revokes.jsonl"; say "$OKV"; tick 2026-01-10T10:00:00 >/dev/null
+[[ -s "$NWD/revokes.jsonl" ]] && ok "V23 revokes.jsonl survives pruning" || bad "V23 revokes.jsonl survives pruning" "$(ls -a "$NWD")"
+pr="$(py "print(n.marked_rules(__import__('pathlib').Path('$T/docs/night-watch/playbook.md')))")"
+has "V24 marked_rules reads the Playbook" "mark-rule" "$pr"
+cfg; echo "playbook" > "$T/docs/night-watch/playbook.md"
+
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [[ $fail -eq 0 ]]

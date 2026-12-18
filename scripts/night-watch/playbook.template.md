@@ -33,9 +33,12 @@ to chase a hunch; follow a lead only as in section 7.
 
 A fixed rule has a hard condition. A breach mentions people from Tick 1.
 
-| rule_id | realm | condition | severity |
-|---|---|---|---|
-| `<fixed-1>` | `<realm>` | `<condition, e.g. a new administrator appeared in the window>` | `ALERT` |
+| rule_id | realm | condition | severity | auto_revoke |
+|---|---|---|---|---|
+| `<fixed-1>` | `<realm>` | `<condition, e.g. a new administrator appeared in the window>` | `ALERT` | no |
+
+`auto_revoke` = `yes` makes the Night Watch script (never the agent) revoke the sessions of the staff identities in a
+breach's evidence, when `night_watch.auto_revoke` is `apply`. Any other value, or no such column, means no revoke.
 
 ## 5. Count rules
 

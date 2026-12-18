@@ -356,8 +356,12 @@ top-priority directives the agents auto-route and resolve. → `docs/agents/huma
 ## Night Watch
 
 **Night Watch**:
-An unattended, scheduled read-only watch over production that reports anomalies, bugs, fraud and attacks to a chat channel.
+An unattended, scheduled watch over production that reports anomalies, bugs, fraud and attacks to a chat channel. It reads only, with one exception: an Auto-revoke.
 _Avoid_: watchdog, cron job, sweep
+
+**Auto-revoke**:
+Night Watch ending the live backoffice sessions of an account that a Playbook rule marked for it, in the same Tick that found it. It never changes the account's status, so the account can log in again until a person locks it.
+_Avoid_: auto-ban, auto-block, lockout, kill switch
 
 **Tick**:
 One scheduled Night Watch run over one slot, ending in a Verdict or a failure.

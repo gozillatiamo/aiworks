@@ -28,6 +28,7 @@
                 "target": {"type": "string"},
                 "table": {"type": "string"},
                 "role": {"enum": ["admin", "agent", "player", "service", "unknown"]},
+                "bo_user_id": {"type": "string"},
                 "username": {"type": "string"},
                 "name": {"type": "string"},
                 "email": {"type": "string"}
