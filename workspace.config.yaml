@@ -27,6 +27,9 @@ night_watch:
   mention: ["U081LPQ4REH"]
   tick_timeout_minutes: 20
   allow_pii: []
+  auto_revoke: apply
+  revoke_command: ["dev-script/session-tshoot/revoke_bo_sessions.sh", "--apply"]
+  revoke_cap: 20
 
 observability:
   enabled: true

@@ -37,21 +37,32 @@ the window plus the previous slot, so a row written at a slot edge is not missed
 
 A breach mentions people from Tick 1.
 
-| rule_id | realm | condition | severity |
-|---|---|---|---|
-| `neg-amount` | payments | any `player_transaction` row with `amount < 0` | `ALERT` |
-| `new-admin` | auth | an `admin` row created in the window, or `POST /admins` by anyone | `ALERT` |
-| `suspended-active` | auth | a SUSPENDED admin logs in, has traces, or returns to ACTIVE | `ALERT` |
-| `auto-withdraw-change` | payments | any `payment_auto_withdrawal_method` row ACTIVE or changed | `ALERT` |
-| `force-complete` | payments | any force-complete, `/transfer-test`, admin withdraw-create, or any `POST /admin/player-payment/<provider>/approve` call (`P2P`, `dapay`, any other provider), except the routines in section 6 (cap: 10,000 THB for every payment provider (raised from 5,000 for `dapay` on 2026-12-11, then set for all providers, Night Watch thread request); per-key frequency, behaviour and the high band still watched) | `ALERT` |
-| `big-single` | payments | one COMPLETED DEPOSIT or WITHDRAW of 100,000 THB or more | `ALERT` |
-| `reject-burst` | payments | more than 5 `POST /admin/player-payment/reject` in the window | `ALERT` |
-| `admin-burst` | enumeration | one admin identity over 1500 requests in the window | `ALERT` |
-| `dead-callback` | callbacks | `confirm-core-qr`, non-sse `confirm-core-p2p`, `confirm-amp` or `check-amp` receives traffic (baseline is zero) | `ALERT` |
-| `mid-single` | payments | one COMPLETED DEPOSIT or WITHDRAW of 50,000 THB or more | `SUSPICIOUS` |
-| `deposit-account-change` | wallet | a deposit bank record set ACTIVE with an account not seen before | `SUSPICIOUS` |
-| `new-write-route` | any | an admin write route never recorded in the state file | `SUSPICIOUS` |
-| `crash-loop` | infrastructure | a production pod restarting repeatedly in the window | `SUSPICIOUS` |
+| rule_id | realm | condition | severity | auto_revoke |
+|---|---|---|---|---|
+| `neg-amount` | payments | any `player_transaction` row with `amount < 0` | `ALERT` |  |
+| `new-admin` | auth | an `admin` row created in the window, or `POST /admins` by anyone | `ALERT` |  |
+| `suspended-active` | auth | a SUSPENDED admin logs in, has traces, or returns to ACTIVE | `ALERT` | yes |
+| `auto-withdraw-change` | payments | any `payment_auto_withdrawal_method` row ACTIVE or changed | `ALERT` |  |
+| `force-complete` | payments | any force-complete, `/transfer-test`, admin withdraw-create, or any `POST /admin/player-payment/<provider>/approve` call (`P2P`, `dapay`, any other provider), except the routines in section 6 (cap: 10,000 THB for every payment provider (raised from 5,000 for `dapay` on 2026-12-11, then set for all providers, Night Watch thread request); per-key frequency, behaviour and the high band still watched) | `ALERT` |  |
+| `big-single` | payments | one COMPLETED DEPOSIT or WITHDRAW of 100,000 THB or more | `ALERT` |  |
+| `reject-burst` | payments | more than 5 `POST /admin/player-payment/reject` in the window | `ALERT` |  |
+| `admin-burst` | enumeration | one admin identity over 1500 requests in the window | `ALERT` |  |
+| `dead-callback` | callbacks | `confirm-core-qr`, non-sse `confirm-core-p2p`, `confirm-amp` or `check-amp` receives traffic (baseline is zero) | `ALERT` |  |
+| `shared-device-key` | auth | one device key digest (`jkt`) present in the cache keys `admin_session:*` for 4 or more accounts | `ALERT` | yes |
+| `unauth-register-active` | auth | an account created by `POST /auth/agent/register` on a span whose role is `unknown` (no token), which then calls backoffice routes in the window; a register by the Remote role is NOT this rule | `ALERT` | yes |
+| `orphan-approve` | payments | an approved BANK WITHDRAW whose `player_transaction` has no create row in `player_transaction_log`: a create row is `สร้างรายการ` (player request, `Auto`, nil id), `สร้างรายการโดยแอดมิน` (admin request), or, for an agency request, the first row with `admin_name` `agency`, NULL `admin_id` and NULL `remark`; deposits are out of this rule | `ALERT` | yes |
+| `fast-approve-burst` | payments | one identity approves 5 or more withdrawals in the window, each within 10 seconds of the row being created; service actors (`Auto`, nil id: auto-withdraw and provider callbacks) are excluded | `ALERT` | yes |
+| `withdraw-dest-mismatch` | payments | a withdraw paid to an account that differs from the player's registered `player_bank`, AND no `PUT /admin/player-bank` trace for that player after the withdraw request time (with such a trace it is routine) | `ALERT` | yes |
+| `slip-reused` | payments | one slip / `core_transaction_id` applied to more than one player | `ALERT` | yes |
+| `slip-mismatch-flagged` | payments | a manual slip match where the payer account differs from the player's registered account AND the acting identity also matches an auth rule in the same Tick | `ALERT` | yes |
+| `cross-agency-read` | auth | an agent reads `/agency/<id>/...` of an agency that is not its own and gets 200 | `ALERT` |  |
+| `mid-single` | payments | one COMPLETED DEPOSIT or WITHDRAW of 50,000 THB or more | `SUSPICIOUS` |  |
+| `deposit-account-change` | wallet | a deposit bank record set ACTIVE with an account not seen before | `SUSPICIOUS` |  |
+| `new-write-route` | any | an admin write route never recorded in the state file | `SUSPICIOUS` |  |
+| `crash-loop` | infrastructure | a production pod restarting repeatedly in the window | `SUSPICIOUS` |  |
+| `slip-mismatch` | payments | a manual slip match where payer and registered account differ, alone (manual match is the designed path for unregistered payers) | `SUSPICIOUS` |  |
+
+Auto-revoke evidence: a finding for a rule marked `yes` in `auto_revoke` must carry evidence `kind: identity` for WHO ACTED, with `role` (`agent` or `admin`), `id` (`agent.id` for an agent, `admin.id` for an admin) and `bo_user_id` whenever it can be read. The agent never revokes anything itself. An identity it cannot name is written as "actor unknown" and is not revoked. Actor sources: agency approve stores `agent.id` in the approve log row's `admin_id` column; admin actions stamp `action_user` as `name (admin_id)`; agency match-slip stores no actor (the log says `Auto` with the nil id), so match it from traces or write "actor unknown".
 
 ## 5. Count rules
 
@@ -74,7 +85,7 @@ where traffic follows the clock.
 Do not flag these.
 
 - Traffic falls overnight; lower counts are normal. CASHBACK rows jump after 00:00 local (daily payout run).
-- `auth/agent/register` and `auth/agent/login` by the Remote role arrive in pairs.
+- `auth/agent/register` and `auth/agent/login` by the Remote role arrive in pairs and stay routine. A register on a span with role `unknown` (no token) is never routine: see `unauth-register-active`.
 - A single `reject` by a working admin; `rejected-to-pending`; `DELETE /reconcile-transaction`; manual
   `deposit/confirm-core-p2p` by an admin below 20,000 THB and at most 5 per window.
 - A deposit bank record going to `suspended` by a working admin.
@@ -198,7 +209,7 @@ Name the path and the admin in the finding. `manual-transfer` is the common bank
 ## 9. Never
 
 - No call to a deployed endpoint.
-- No write of any kind: no row, key, ticket, comment, post or merge request.
+- No write of any kind: no row, key, ticket, comment, post or merge request. The script, not the agent, may run an Auto-revoke for a marked rule (ADR 0050).
 - No player or end-customer personal data in the output: no email, phone, bank account number, holder name
   or raw log body. Never write a client or admin IP address (IPv4 or IPv6), including an attacker's: name it
   by the evidence id (trace id, `bo_auth_log` row id) and say "foreign IP" or "new IP"; a person reads the
