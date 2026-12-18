@@ -80,6 +80,7 @@ tools:
   # a containment the person asked for by account — see Safety. It cannot disable an account:
   # the status change is pg-tshoot/mad/bo_user_lockout.sql, which stays a human's to run.
   - Bash(*session-tshoot/revoke_bo_sessions.sh*)
+  - Bash(*session-tshoot/lockout_bo_users.sh*)
   # Comment the finding inline on an MR/PR when one exists.
   - Bash(*scripts/vcs/*)
   # Thread the finding under the ticket's review/incident message, gated on notify.enabled.
