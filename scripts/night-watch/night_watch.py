@@ -85,6 +85,9 @@ STR = {
         "rv_hint": "ℹ️ Would revoke if {rule} were marked for Auto-revoke: {role} `{id}`",
         "rv_internal": "⚠️ Auto-revoke did NOT run: internal error {who}",
         "rv_lock": "Revoking ends sessions only, it does not change the account status: please lock the account.",
+        "lk_would": "🔎 Auto-lock (report only) would lock the account: {role} `{id}`",
+        "lk_ok": "🔒 Auto-lock ran: {role} `{id}`{counts}, locked {k} time(s)",
+        "lk_fail": "⚠️ Auto-lock did NOT run for {role} `{id}`: {why}. Run it yourself: {cmd} {who}",
     },
     "th": {
         "day": "Night Watch {date}",
@@ -109,6 +112,9 @@ STR = {
         "rv_hint": "ℹ️ จะเพิกถอนถ้า {rule} ถูกทำเครื่องหมาย Auto-revoke: {role} `{id}`",
         "rv_internal": "⚠️ Auto-revoke ไม่ได้ทำงาน: เกิดข้อผิดพลาดภายใน {who}",
         "rv_lock": "การเพิกถอนแค่ตัด session ไม่ได้เปลี่ยนสถานะบัญชี: กรุณาล็อกบัญชี",
+        "lk_would": "🔎 Auto-lock (โหมดรายงาน) จะล็อกบัญชี: {role} `{id}`",
+        "lk_ok": "🔒 Auto-lock ทำงานแล้ว: {role} `{id}`{counts}, ล็อกแล้ว {k} ครั้ง",
+        "lk_fail": "⚠️ Auto-lock ไม่ได้ทำงานสำหรับ {role} `{id}`: {why}. ให้คนรันเอง: {cmd} {who}",
     },
 }
 
@@ -247,10 +253,11 @@ def load_config():
         raise ConfigError("auto_revoke must be off, report or apply")
     try:
         command = json.loads(raw.get("revoke_command", "[]").replace("'", '"'))
+        lock = json.loads(raw.get("lock_command", "[]").replace("'", '"'))
         cap, rto = int(raw.get("revoke_cap", "20")), int(raw.get("revoke_timeout_seconds", "180"))
     except ValueError:
         raise ConfigError("revoke_command must be a JSON list; revoke_cap and revoke_timeout_seconds integers")
-    if not isinstance(command, list) or not all(isinstance(x, str) and x for x in command):
+    if not all(isinstance(c, list) and all(isinstance(x, str) and x for x in c) for c in (command, lock)):
         raise ConfigError("revoke_command must be a list of strings")
     if mode != "off" and not command:
         raise ConfigError("auto_revoke is on but revoke_command is not set")
@@ -262,7 +269,7 @@ def load_config():
     return {
         "channel": channel, "interval": interval, "timeout": timeout, "mention": mention,
         "allow_pii": allow,
-        "revoke": {"mode": mode, "command": command, "cap": cap, "timeout": rto,
+        "revoke": {"mode": mode, "command": command, "lock": lock, "cap": cap, "timeout": rto,
                    "agent_flag": flags[0], "bo_flag": flags[1]},
         "playbook": raw.get("playbook", "docs/night-watch/playbook.md"),
         "hours": (parse_hm(m[1]), parse_hm(m[2])), "lang": lang, "tz": tz,
@@ -639,8 +646,9 @@ def launch(cfg, prompt):
     argv = [claude, "-p", prompt, "--agent", "oncall", "--output-format", "json",
             "--json-schema", (HERE / "verdict.schema.json").read_text(encoding="utf-8"),
             "--disallowedTools", *DISALLOW, f"Edit(/{NWDIR}/**)", f"Write(/{NWDIR}/**)"]
-    if cfg["revoke"]["command"]:
-        argv.append(f"Bash(*{Path(cfg['revoke']['command'][0]).name}*)")
+    for cmd in (cfg["revoke"]["command"], cfg["revoke"]["lock"]):
+        if cmd:
+            argv.append(f"Bash(*{Path(cmd[0]).name}*)")
     secs = float(os.environ.get("NIGHT_WATCH_TIMEOUT_SEC") or cfg["timeout"] * 60)
     try:
         p = subprocess.Popen(argv, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -823,8 +831,8 @@ def staff_values(findings):
     return [e[k] for e in _posted_evidence(findings) if _is_staff(e) for k in STAFF_FIELDS if e.get(k)]
 
 
-def marked_rules(path):
-    """rule_ids whose Playbook table row has `yes` in an `auto_revoke` column (found by header name).
+def marked_rules(path, col="auto_revoke"):
+    """rule_ids whose Playbook table row has `yes` in the `col` column (found by header name).
     Only the Playbook marks a rule: nothing in a Verdict can."""
     out, cols = set(), None
     try:
@@ -838,7 +846,7 @@ def marked_rules(path):
         cells = [c.strip() for c in ln.strip().strip("|").split("|")]
         if cols is None:
             low = [c.casefold() for c in cells]
-            cols = (low.index("rule_id"), low.index("auto_revoke")) if {"rule_id", "auto_revoke"} <= set(low) else False
+            cols = (low.index("rule_id"), low.index(col)) if {"rule_id", col} <= set(low) else False
         elif cols and len(cells) > max(cols) and cells[cols[1]].strip("`").casefold() == "yes":
             out.add(cells[cols[0]].strip("`").casefold())
     return out
@@ -865,11 +873,13 @@ def _revoke_run(rc, argv):
 
 def revoke_step(poster, v, st, slot):
     """Auto-revoke for the Verdict's marked fixed rules: {"lines": [...]} for the post, or None.
-    Targets are only the evidence identities (UUID ids); the command runs here, never in the agent."""
+    Targets are only the evidence identities (UUID ids); the command runs here, never in the agent.
+    A rule also marked `yes` in `auto_lock` runs `lock_command <id>` instead, when that is configured."""
     rc, t, cfg = poster.cfg["revoke"], poster.t, poster.cfg
     if rc["mode"] == "off" or v["state"] not in RANK:
         return None
     marked = marked_rules(ROOT / cfg["playbook"])
+    locking = marked_rules(ROOT / cfg["playbook"], "auto_lock") if rc["lock"] else set()
     todo, lines, acting = {}, [], False
 
     def add(line):
@@ -879,41 +889,50 @@ def revoke_step(poster, v, st, slot):
     for f in v["findings"]:
         staff = [e for e in f["evidence"] if _is_staff(e) and UUID_RX.fullmatch(e["id"])]
         rule = str(f.get("rule_id") or f["rule"])
-        if f["rule"] == "fixed" and _rule_key(f) in marked:
+        lock = _rule_key(f) in locking
+        if f["rule"] == "fixed" and (lock or _rule_key(f) in marked):
             for e in staff:
-                if e["role"] == "admin" and not e.get("bo_user_id"):
-                    add(t["rv_nobo"].format(id=e["id"], who=poster.mentions).strip())
-                    acting = True
-                else:
-                    todo.setdefault((e["role"], e["id"]), (e.get("bo_user_id"), rule))
+                k = (e["role"], e["id"])
+                bo, first, was = todo.get(k, (e.get("bo_user_id"), rule, False))
+                todo[k] = (bo or e.get("bo_user_id"), first, was or lock)
         elif f["severity"] == "ALERT" and f["realm"] == "auth":
             for e in staff:
                 add(t["rv_hint"].format(role=e["role"], id=e["id"], rule=_code(rule)))
     if len(todo) > rc["cap"]:
         add(t["rv_over"].format(n=len(todo), cap=rc["cap"], who=poster.mentions).strip())
         todo, acting = {}, True
-    base = [str(ROOT / c) if i == 0 and "/" in c else c for i, c in enumerate(rc["command"])]
-    for (role, ident), (bo, rule) in todo.items():
-        acting = True
-        flags = ([rc["agent_flag"], ident] if role == "agent" else []) + ([rc["bo_flag"], bo] if bo else [])
-        shown = shlex.join([*rc["command"], *flags])
+    for (role, ident), (bo, rule, lock) in todo.items():
+        ok = False
+        if not lock and role == "admin" and not bo:
+            add(t["rv_nobo"].format(id=ident, who=poster.mentions).strip())
+            acting = True
+            continue
+        # The lock command takes the account id itself (agent.id or admin.id) and revokes too.
+        cmd, pre = (rc["lock"], "lk") if lock else (rc["command"], "rv")
+        flags = [ident] if lock else \
+            ([rc["agent_flag"], ident] if role == "agent" else []) + ([rc["bo_flag"], bo] if bo else [])
+        base = [str(ROOT / c) if i == 0 and "/" in c else c for i, c in enumerate(cmd)]
+        shown = shlex.join([*cmd, *flags])
         if rc["mode"] == "report":
-            add(t["rv_would"].format(role=role, id=ident))
+            add(t[pre + "_would"].format(role=role, id=ident))
         else:
             ok, why, n = _revoke_run(rc, [*base, *flags])
             with open(NWDIR / "revokes.jsonl", "a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"at": slot.isoformat(), "role": role, "id": ident, "bo_user_id": bo,
-                                     "rule_id": rule, "ok": ok, "reason": why,
+                                     "rule_id": rule, "action": "lock" if lock else "revoke",
+                                     "ok": ok, "reason": why,
                                      "deleted": n[0] if n else None, "left": n[1] if n else None}) + "\n")
             if ok:
                 rec = st["revokes"].setdefault(ident, {"count": 0})
                 rec["count"] += 1
                 rec["last"] = slot.isoformat()
-                add(t["rv_ok"].format(role=role, id=ident, k=rec["count"],
+                add(t[pre + "_ok"].format(role=role, id=ident, k=rec["count"],
                                       counts=t["rv_counts"].format(d=n[0], l=n[1]) if n else ""))
             else:
-                add(t["rv_fail"].format(role=role, id=ident, why=why, cmd=_code(shown), who=poster.mentions).strip())
-        if role == "agent" and not bo:
+                add(t[pre + "_fail"].format(role=role, id=ident, why=why, cmd=_code(shown), who=poster.mentions).strip())
+        # Only an account the lock command really locked needs no "please lock" line.
+        acting = acting or not (lock and ok)
+        if not lock and role == "agent" and not bo:
             add(t["rv_nobo_agent"].format(id=ident))
     if acting:
         add(t["rv_lock"])
@@ -1070,8 +1089,9 @@ def preflight(cfg):
             and not os.access(claude, os.X_OK):
         missing.append("claude is not on PATH")
     rv = cfg["revoke"]
-    if rv["mode"] == "apply" and not (os.access(ROOT / rv["command"][0], os.X_OK) or shutil.which(rv["command"][0])):
-        missing.append(f"revoke_command is not executable: {rv['command'][0]}")
+    for key, cmd in (("revoke_command", rv["command"]), ("lock_command", rv["lock"])):
+        if rv["mode"] == "apply" and cmd and not (os.access(ROOT / cmd[0], os.X_OK) or shutil.which(cmd[0])):
+            missing.append(f"{key} is not executable: {cmd[0]}")
     return missing
 
 

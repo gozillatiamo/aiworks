@@ -29,6 +29,7 @@ night_watch:
   allow_pii: []
   auto_revoke: apply
   revoke_command: ["dev-script/session-tshoot/revoke_bo_sessions.sh", "--apply"]
+  lock_command: ["dev-script/session-tshoot/lockout_bo_users.sh", "--apply"]
   revoke_cap: 20
 
 observability:

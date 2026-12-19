@@ -875,6 +875,34 @@ touch -t 202512010000 "$NWD/revokes.jsonl"; say "$OKV"; tick 2026-01-10T10:00:00
 [[ -s "$NWD/revokes.jsonl" ]] && ok "V23 revokes.jsonl survives pruning" || bad "V23 revokes.jsonl survives pruning" "$(ls -a "$NWD")"
 pr="$(py "print(n.marked_rules(__import__('pathlib').Path('$T/docs/night-watch/playbook.md')))")"
 has "V24 marked_rules reads the Playbook" "mark-rule" "$pr"
+
+# --- Auto-lock ---------------------------------------------------------------------------------------
+cp "$T/scripts/revoke" "$T/scripts/lockout"
+LK='lock_command: ["scripts/lockout", "--apply"]'
+{ echo '| rule_id | realm | condition | severity | auto_revoke | auto_lock |'; echo '|---|---|---|---|---|---|'
+  echo '| `lock-rule` | auth | c | `ALERT` | yes | yes |'; echo '| `mark-rule` | auth | c | `ALERT` | yes |  |'
+} > "$T/docs/night-watch/playbook.md"
+rvcfg apply "$LK"; rvt "$(idf lock-rule ALERT agent $A1 $B1)" >/dev/null
+ck "V25 lock rule runs the lock command with the id alone" "--apply $A1" "$(rvargv)"
+has "V25 post says locked" "Auto-lock ran: agent \`$A1\`" "$(sends)"
+hasnt "V25 a locked account needs no please-lock line" "please lock the account" "$(sends)"
+has "V25 attempt logged as a lock" '"action": "lock"' "$(cat "$NWD/revokes.jsonl")"
+has "V25 lock command is in the agent's disallowed tools" "Bash(*lockout*)" "$(cat "$FX/claude.argv")"
+rvt "$(idf lock-rule ALERT admin $A2)" >/dev/null
+ck "V26 admin without bo_user_id is still locked by its id" "--apply $A2" "$(rvargv)"
+rvt "$(idf mark-rule ALERT agent $A1 $B1)" >/dev/null
+ck "V27 a rule without the lock mark still only revokes" "--apply --agent $A1 --bo-user $B1" "$(rvargv)"
+has "V27 and still asks a person to lock" "please lock the account" "$(sends)"
+rvt "$(idf mark-rule ALERT agent $A1 $B1)" "$(idf lock-rule ALERT agent $A1 $B1)" >/dev/null
+ck "V28 an account under both rules is locked, once" "--apply $A1" "$(rvargv)"
+FAKE_REVOKE_EXIT=1 rvt "$(idf lock-rule ALERT agent $A1)" >/dev/null
+has "V29 failed lock gives the command and asks a person" "Auto-lock did NOT run" "$(sends)"
+has "V29 failed lock keeps the please-lock line" "please lock the account" "$(sends)"
+rvcfg report "$LK"; rvt "$(idf lock-rule ALERT agent $A1)" >/dev/null
+ck "V30 report: nothing runs" "" "$(rvargv)"
+has "V30 report: post says what would be locked" "would lock the account: agent \`$A1\`" "$(sends)"
+rvcfg apply; rvt "$(idf lock-rule ALERT agent $A1 $B1)" >/dev/null
+ck "V31 no lock_command: the lock mark falls back to the revoke" "--apply --agent $A1 --bo-user $B1" "$(rvargv)"
 cfg; echo "playbook" > "$T/docs/night-watch/playbook.md"
 
 printf '%d passed, %d failed\n' "$pass" "$fail"

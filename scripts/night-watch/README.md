@@ -117,6 +117,12 @@ The script, never the agent, can revoke backoffice sessions for the identities i
 - Every matching Tick revokes again; the post shows the per-identity count (kept in `state.json`).
 - A failed revoke never fails the Tick: the Verdict posts with a "did NOT run" line, a mention and the command to run.
 - A revoke does not lock the account; the post asks a person to do that.
+- Auto-lock: a rule with `yes` in a Playbook column headed `auto_lock` runs `lock_command <id>` (JSON list, same
+  shape as `revoke_command`) in place of the revoke, with the evidence `id` itself: `agent.id` or `admin.id`, so an
+  admin needs no `bo_user_id`. The command must lock and revoke (`lockout_bo_users.sh --apply` does, and it also
+  locks the accounts that agent created). Same mode, cap, timeout, repeat-per-Tick and `revokes.jsonl` (`action`:
+  `lock`); the post says "Auto-lock ran" and drops the "please lock" line when every account was locked. No
+  `lock_command`: the mark is ignored and the rule's `auto_revoke` mark decides. Nothing here unlocks an account.
 - Every attempt is appended to `revokes.jsonl`; retention keeps it.
 
 ## Files (git-ignored, under `agent_logs/night-watch/`)
