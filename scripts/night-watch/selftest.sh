@@ -782,7 +782,7 @@ pb() { # marked rule ids... ; `other` is always listed unmarked
     echo '| `other` | auth | c | `ALERT` | no |'; } > "$T/docs/night-watch/playbook.md"; }
 idf() { # rule severity role id [bo_user_id] -> fixed finding with one identity item
   local bo=""; [[ -n "${5:-}" ]] && bo=",\"bo_user_id\":\"$5\""
-  echo '{"rule":"fixed","rule_id":"'"$1"'","severity":"'"$2"'","realm":"auth","title":"t","evidence":[{"kind":"identity","role":"'"$3"'","id":"'"$4"'","label":"l","target":"mad"'"$bo"'}]}'
+  echo '{"rule":"fixed","rule_id":"'"$1"'","severity":"'"$2"'","realm":"auth","title":"t",'"${CONF:+\"confidence\":$CONF,}"'"evidence":[{"kind":"identity","role":"'"$3"'","id":"'"$4"'","label":"l","target":"mad"'"$bo"'}]}'
 }
 rvt() { reset; rm -f "$FX/revoke.argv"; say "$(vx "${ST:-ALERT}" "$@")"; tick "${AT2:-2026-01-01T10:00:00}"; }
 rvargv() { cat "$FX/revoke.argv" 2>/dev/null; }
@@ -877,6 +877,7 @@ pr="$(py "print(n.marked_rules(__import__('pathlib').Path('$T/docs/night-watch/p
 has "V24 marked_rules reads the Playbook" "mark-rule" "$pr"
 
 # --- Auto-lock ---------------------------------------------------------------------------------------
+CONF=90
 cp "$T/scripts/revoke" "$T/scripts/lockout"
 LK='lock_command: ["scripts/lockout", "--apply"]'
 { echo '| rule_id | realm | condition | severity | auto_revoke | auto_lock |'; echo '|---|---|---|---|---|---|'
@@ -935,6 +936,28 @@ ck "V38 no ban_command: nothing runs" "" "$(rvargv)"
 rvcfg apply "$BN"$'\n''  revoke_cap: 1'; rvt "$(idf ban-rule ALERT player $P1)" "$(idf ban-rule ALERT player $P2)" >/dev/null
 ck "V39 bans count against the cap: nothing runs" "" "$(rvargv)"
 has "V39 post says over the cap" "over the cap of 1" "$(sends)"
+# --- Confidence --------------------------------------------------------------------------------------
+{ echo '| rule_id | realm | condition | severity | auto_revoke | auto_lock | auto_ban |'; echo '|---|---|---|---|---|---|---|'
+  echo '| `lock-rule` | auth | c | `ALERT` | yes | yes |  |'; echo '| `ban-rule` | auth | c | `ALERT` |  |  | yes |'
+} > "$T/docs/night-watch/playbook.md"
+rvcfg apply "$LK"$'\n''  '"$BN"
+CONF=80 rvt "$(CONF=80 idf lock-rule ALERT agent $A1 $B1)" >/dev/null
+ck "C1 confidence 80 locks" "--apply $A1" "$(rvargv)"
+ST=SUSPICIOUS CONF=79 rvt "$(CONF=79 idf lock-rule SUSPICIOUS agent $A1 $B1)" >/dev/null
+ck "C2 confidence 79 only revokes" "--apply --agent $A1 --bo-user $B1" "$(rvargv)"
+has "C2 post says not locked" "Not locked or banned: confidence 79 is under 80%" "$(sends)"
+ST=SUSPICIOUS CONF=50 rvt "$(CONF=50 idf lock-rule SUSPICIOUS agent $A1 $B1)" >/dev/null
+ck "C3 confidence 50 still revokes" "--apply --agent $A1 --bo-user $B1" "$(rvargv)"
+ST=SUSPICIOUS CONF=49 rvt "$(CONF=49 idf lock-rule SUSPICIOUS agent $A1 $B1)" >/dev/null
+ck "C4 confidence 49 runs nothing" "" "$(rvargv)"
+has "C4 post says nothing done" "Nothing done: confidence 49 is under 50%" "$(sends)"
+CONF= rvt "$(CONF= idf lock-rule ALERT agent $A1 $B1)" >/dev/null
+ck "C5 no confidence only revokes" "--apply --agent $A1 --bo-user $B1" "$(rvargv)"
+ST=SUSPICIOUS CONF=79 rvt "$(CONF=79 idf ban-rule SUSPICIOUS player $P1)" >/dev/null
+ck "C6 confidence 79 does not ban" "" "$(rvargv)"
+CONF=80 rvt "$(CONF=80 idf ban-rule ALERT player $P1)" >/dev/null
+ck "C7 confidence 80 bans" "--apply $P1" "$(rvargv)"
+unset CONF
 cfg; echo "playbook" > "$T/docs/night-watch/playbook.md"
 
 printf '%d passed, %d failed\n' "$pass" "$fail"

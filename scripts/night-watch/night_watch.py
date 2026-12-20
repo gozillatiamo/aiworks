@@ -54,6 +54,7 @@ EVIDENCE_ROLES = ("admin", "agent", "player", "service", "unknown")
 EMAIL_RX = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # A UUID, or a hex run that holds a letter (trace id, span id, hash): never a personal value, but its digits
 # trip the shape detectors (a 32-hex trace id reads as a BTC address, `<table>_bank_account <uuid>` as an account).
+LOCK_BAR, REVOKE_BAR = 80, 50  # finding confidence %: lock/ban at or above LOCK_BAR, revoke only down to REVOKE_BAR
 UUID_RX = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 MACHINE_ID_RX = re.compile(r"\b(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?=[0-9a-f]*[a-f])[0-9a-f]{8,32})\b")
 # A cloud service account is a machine identity, named in a gap when a datasource refuses it: not a person's e-mail.
@@ -93,6 +94,8 @@ STR = {
         "bn_fail": "⚠️ Auto-ban did NOT run for player `{id}`: {why}. Run it yourself: {cmd} {who}",
         "bn_session": "Banning stops new logins only: live player sessions stay valid until revoked.",
         "bn_nouuid": "⚠️ Not banned: evidence is not a player.id ({id}). Please ban the player yourself {who}",
+        "lk_low": "ℹ️ Not locked or banned: confidence {c} is under {bar}%, sessions only: {role} `{id}`",
+        "rv_unsure": "ℹ️ Nothing done: confidence {c} is under {bar}%: {role} `{id}`",
     },
     "th": {
         "day": "Night Watch {date}",
@@ -125,6 +128,8 @@ STR = {
         "bn_fail": "⚠️ Auto-ban ไม่ได้ทำงานสำหรับผู้เล่น `{id}`: {why}. ให้คนรันเอง: {cmd} {who}",
         "bn_session": "การแบนหยุดแค่การล็อกอินใหม่: session ที่ผู้เล่นใช้อยู่ยังใช้ได้จนกว่าจะถูกเพิกถอน",
         "bn_nouuid": "⚠️ ไม่ได้แบน: หลักฐานไม่ใช่ player.id ({id}) กรุณาแบนผู้เล่นเอง {who}",
+        "lk_low": "ℹ️ ไม่ได้ล็อกหรือแบน: ความมั่นใจ {c} ต่ำกว่า {bar}% เพิกถอน session อย่างเดียว: {role} `{id}`",
+        "rv_unsure": "ℹ️ ยังไม่ทำอะไร: ความมั่นใจ {c} ต่ำกว่า {bar}%: {role} `{id}`",
     },
 }
 
@@ -511,6 +516,9 @@ def validate(v, allow=DEFAULT_ALLOW_PII):
                 or f.get("severity") not in ("SUSPICIOUS", "ALERT") or f.get("realm") not in REALMS \
                 or not isinstance(f.get("title"), str) or not f["title"].strip():
             return "invalid: finding"
+        c = f.get("confidence")
+        if c is not None and (isinstance(c, bool) or not isinstance(c, (int, float)) or not 0 <= c <= 100):
+            return "invalid: finding confidence"
         ev = f.get("evidence")
         if not isinstance(ev, list) or not ev or not all(
                 isinstance(e, dict) and e.get("kind") in EVIDENCE_KINDS
@@ -900,7 +908,10 @@ def revoke_step(poster, v, st, slot):
             lines.append(line)
 
     for f in v["findings"]:
-        if f["rule"] == "fixed" and _rule_key(f) in banning:
+        conf = f.get("confidence")
+        conf = REVOKE_BAR if conf is None else conf  # shortcut: no confidence = sessions only, never lock/ban
+        sure, unsure = conf >= LOCK_BAR, conf < REVOKE_BAR
+        if f["rule"] == "fixed" and _rule_key(f) in banning and sure:
             for e in f["evidence"]:
                 if e.get("kind") != "identity" or e.get("role") != "player":
                     continue
@@ -910,9 +921,15 @@ def revoke_step(poster, v, st, slot):
                     add(t["bn_nouuid"].format(id=_code(e["id"]), who=poster.mentions).strip())
         staff = [e for e in f["evidence"] if _is_staff(e) and UUID_RX.fullmatch(e["id"])]
         rule = str(f.get("rule_id") or f["rule"])
-        lock = _rule_key(f) in locking
-        if f["rule"] == "fixed" and (lock or _rule_key(f) in marked):
+        lockable = _rule_key(f) in locking
+        lock = lockable and sure
+        if f["rule"] == "fixed" and unsure and (lockable or _rule_key(f) in marked):
             for e in staff:
+                add(t["rv_unsure"].format(c=f"{conf:g}", bar=REVOKE_BAR, role=e["role"], id=e["id"]))
+        elif f["rule"] == "fixed" and (lockable or _rule_key(f) in marked):
+            for e in staff:
+                if lockable and not sure:
+                    add(t["lk_low"].format(c=f"{conf:g}", bar=LOCK_BAR, role=e["role"], id=e["id"]))
                 k = (e["role"], e["id"])
                 bo, first, was = todo.get(k, (e.get("bo_user_id"), rule, False))
                 todo[k] = (bo or e.get("bo_user_id"), first, was or lock)

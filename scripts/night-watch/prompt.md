@@ -40,6 +40,12 @@ Rules
 - States: `OK` nothing outside the Playbook and baselines; `SUSPICIOUS` needs a person to look;
   `ALERT` likely harm or a fixed-rule breach; `BLIND` could not read production.
   The state must equal the highest finding severity. `OK` has no findings.
+- A finding for a rule the Playbook marks for Auto-revoke, Auto-lock or Auto-ban carries `confidence`: 0-100, how
+  sure you are that the evidence is the attacker and not the account owner or a customer. The script acts on it:
+  80 or more locks/bans, 50 to 79 only revokes sessions, under 50 does nothing. Without it the script only revokes.
+  Score what you read: 80+ needs a direct link to the attacker (the attacker's IP or session, or an action only the
+  attacker would take); a new IP or login on a previously compromised account with no such link is under 80.
+  Severity follows: under 80 is `SUSPICIOUS`.
 - `headline`, finding `title` and `conclusion` follow the language directive above. A person reads them in chat:
   - `headline`: the single most important fact, at most 80 characters. Do not list every finding in it.
   - `title`: one finding, one or two short sentences, at most 200 characters. Ids go in `evidence`, not in the title.

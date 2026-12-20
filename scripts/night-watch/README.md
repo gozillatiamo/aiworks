@@ -128,6 +128,9 @@ The script, never the agent, can revoke backoffice sessions for the identities i
   and is mentioned). Staff evidence is never banned and player evidence is never revoked or locked. Same mode, cap
   (bans count against `revoke_cap`), timeout, repeat-per-Tick and `revokes.jsonl` (`action`: `ban`); the post says
   "Auto-ban ran" and that a ban stops new logins only. No `ban_command`: the mark is ignored. Nothing here unbans.
+- Confidence: a Verdict finding may carry `confidence` (0-100). At 80 or more the marked lock and ban run; at 50 to 79
+  only the session revoke runs (the post says "Not locked or banned"); under 50 nothing runs ("Nothing done"). A
+  finding without `confidence` only revokes. The bars are `LOCK_BAR` and `REVOKE_BAR` in `night_watch.py`.
 - Every attempt is appended to `revokes.jsonl`; retention keeps it.
 
 ## Files (git-ignored, under `agent_logs/night-watch/`)
