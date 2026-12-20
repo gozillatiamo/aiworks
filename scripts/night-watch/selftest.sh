@@ -903,6 +903,38 @@ ck "V30 report: nothing runs" "" "$(rvargv)"
 has "V30 report: post says what would be locked" "would lock the account: agent \`$A1\`" "$(sends)"
 rvcfg apply; rvt "$(idf lock-rule ALERT agent $A1 $B1)" >/dev/null
 ck "V31 no lock_command: the lock mark falls back to the revoke" "--apply --agent $A1 --bo-user $B1" "$(rvargv)"
+
+# --- Auto-ban ----------------------------------------------------------------------------------------
+cp "$T/scripts/revoke" "$T/scripts/ban"
+BN='ban_command: ["scripts/ban", "--apply"]'
+P1=55555555-5555-5555-5555-555555555555; P2=66666666-6666-6666-6666-666666666666
+{ echo '| rule_id | realm | condition | severity | auto_revoke | auto_lock | auto_ban |'; echo '|---|---|---|---|---|---|---|'
+  echo '| `ban-rule` | auth | c | `ALERT` |  |  | yes |'; echo '| `mark-rule` | auth | c | `ALERT` | yes |  |  |'
+} > "$T/docs/night-watch/playbook.md"
+rvcfg apply "$BN"; rvt "$(idf ban-rule ALERT player $P1)" >/dev/null
+ck "V32 ban rule runs the ban command with the id alone" "--apply $P1" "$(rvargv)"
+has "V32 post says banned" "Auto-ban ran: player \`$P1\`" "$(sends)"
+has "V32 post says live sessions stay valid" "Banning stops new logins only" "$(sends)"
+has "V32 attempt logged as a ban" '"action": "ban"' "$(cat "$NWD/revokes.jsonl")"
+has "V32 ban command is in the agent's disallowed tools" "Bash(*ban*)" "$(cat "$FX/claude.argv")"
+rvt "$(idf ban-rule ALERT player not-a-uuid)" >/dev/null
+ck "V33 non-UUID player id: nothing runs" "" "$(rvargv)"
+has "V33 post says not banned" "Not banned: evidence is not a player.id" "$(sends)"
+rvt "$(idf ban-rule ALERT agent $A1 $B1)" >/dev/null
+ck "V34 staff evidence under a ban rule is not banned, revoked or locked" "" "$(rvargv)"
+rvt "$(idf mark-rule ALERT player $P1)" >/dev/null
+ck "V35 unmarked rule with a player: nothing runs" "" "$(rvargv)"
+FAKE_REVOKE_EXIT=1 rvt "$(idf ban-rule ALERT player $P1)" >/dev/null
+has "V36 failed ban says so with the command" "Auto-ban did NOT run for player \`$P1\`" "$(sends)"
+has "V36 failed ban gives the command" "scripts/ban --apply $P1" "$(sends)"
+rvcfg report "$BN"; rvt "$(idf ban-rule ALERT player $P1)" >/dev/null
+ck "V37 report: nothing runs" "" "$(rvargv)"
+has "V37 report: post says what would be banned" "would ban the player: \`$P1\`" "$(sends)"
+rvcfg apply; rvt "$(idf ban-rule ALERT player $P1)" >/dev/null
+ck "V38 no ban_command: nothing runs" "" "$(rvargv)"
+rvcfg apply "$BN"$'\n''  revoke_cap: 1'; rvt "$(idf ban-rule ALERT player $P1)" "$(idf ban-rule ALERT player $P2)" >/dev/null
+ck "V39 bans count against the cap: nothing runs" "" "$(rvargv)"
+has "V39 post says over the cap" "over the cap of 1" "$(sends)"
 cfg; echo "playbook" > "$T/docs/night-watch/playbook.md"
 
 printf '%d passed, %d failed\n' "$pass" "$fail"

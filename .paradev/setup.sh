@@ -241,6 +241,8 @@ scripts/aiworks sync "${sync_args[@]}"
 #     travels with the clone), recursively, preserving each file's relative path — every
 #     repo's env AND .paradev/.env (read by the MCP service containers in step 7); the
 #     adapters' own scripts/*/.env were already provisioned in step 2 and are pruned here.
+#     Also every git-ignored `socks.auth` (agent-db's gost SOCKS credential): the pg-triage
+#     tunnel preflight fails without it beside the gost.yaml the worktree resolves.
 #     PARADEV_ENV_FILES (default symlink) → symlink each at the root's (edit once, every worktree
 #     sees it), =copy for an independent per-worktree snapshot, or =skip to manage them yourself.
 #   • Terraform local init, same PARADEV_ENV_FILES switch: a `.terraform` directory (backend
@@ -296,7 +298,7 @@ if [[ "$has_root" == 1 ]]; then
       fi
     done < <(cd "$root_ws" && find . \
         \( -path ./scripts -o -name node_modules -o -name .git -o -name .next -o -name dist -o -name build -o -name target -o -name .venv -o -name db-data \) -prune \
-        -o -type f \( -name '.env' -o -name '.env.*' \) ! -name '.env.example' -print0)
+        -o -type f \( -name '.env' -o -name '.env.*' -o -name 'socks.auth' \) ! -name '.env.example' -print0)
     env_verb="linked"; [[ "$env_mode" == copy ]] && env_verb="copied"
     log "$env_verb $env_count env file(s) from the root workspace."
   fi

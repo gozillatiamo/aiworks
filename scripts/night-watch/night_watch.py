@@ -88,6 +88,11 @@ STR = {
         "lk_would": "🔎 Auto-lock (report only) would lock the account: {role} `{id}`",
         "lk_ok": "🔒 Auto-lock ran: {role} `{id}`{counts}, locked {k} time(s)",
         "lk_fail": "⚠️ Auto-lock did NOT run for {role} `{id}`: {why}. Run it yourself: {cmd} {who}",
+        "bn_would": "🔎 Auto-ban (report only) would ban the player: `{id}`",
+        "bn_ok": "🔨 Auto-ban ran: player `{id}`, banned {k} time(s)",
+        "bn_fail": "⚠️ Auto-ban did NOT run for player `{id}`: {why}. Run it yourself: {cmd} {who}",
+        "bn_session": "Banning stops new logins only: live player sessions stay valid until revoked.",
+        "bn_nouuid": "⚠️ Not banned: evidence is not a player.id ({id}). Please ban the player yourself {who}",
     },
     "th": {
         "day": "Night Watch {date}",
@@ -115,6 +120,11 @@ STR = {
         "lk_would": "🔎 Auto-lock (โหมดรายงาน) จะล็อกบัญชี: {role} `{id}`",
         "lk_ok": "🔒 Auto-lock ทำงานแล้ว: {role} `{id}`{counts}, ล็อกแล้ว {k} ครั้ง",
         "lk_fail": "⚠️ Auto-lock ไม่ได้ทำงานสำหรับ {role} `{id}`: {why}. ให้คนรันเอง: {cmd} {who}",
+        "bn_would": "🔎 Auto-ban (โหมดรายงาน) จะแบนผู้เล่น: `{id}`",
+        "bn_ok": "🔨 Auto-ban ทำงานแล้ว: ผู้เล่น `{id}`, แบนแล้ว {k} ครั้ง",
+        "bn_fail": "⚠️ Auto-ban ไม่ได้ทำงานสำหรับผู้เล่น `{id}`: {why}. ให้คนรันเอง: {cmd} {who}",
+        "bn_session": "การแบนหยุดแค่การล็อกอินใหม่: session ที่ผู้เล่นใช้อยู่ยังใช้ได้จนกว่าจะถูกเพิกถอน",
+        "bn_nouuid": "⚠️ ไม่ได้แบน: หลักฐานไม่ใช่ player.id ({id}) กรุณาแบนผู้เล่นเอง {who}",
     },
 }
 
@@ -254,10 +264,11 @@ def load_config():
     try:
         command = json.loads(raw.get("revoke_command", "[]").replace("'", '"'))
         lock = json.loads(raw.get("lock_command", "[]").replace("'", '"'))
+        ban = json.loads(raw.get("ban_command", "[]").replace("'", '"'))
         cap, rto = int(raw.get("revoke_cap", "20")), int(raw.get("revoke_timeout_seconds", "180"))
     except ValueError:
         raise ConfigError("revoke_command must be a JSON list; revoke_cap and revoke_timeout_seconds integers")
-    if not all(isinstance(c, list) and all(isinstance(x, str) and x for x in c) for c in (command, lock)):
+    if not all(isinstance(c, list) and all(isinstance(x, str) and x for x in c) for c in (command, lock, ban)):
         raise ConfigError("revoke_command must be a list of strings")
     if mode != "off" and not command:
         raise ConfigError("auto_revoke is on but revoke_command is not set")
@@ -269,7 +280,7 @@ def load_config():
     return {
         "channel": channel, "interval": interval, "timeout": timeout, "mention": mention,
         "allow_pii": allow,
-        "revoke": {"mode": mode, "command": command, "lock": lock, "cap": cap, "timeout": rto,
+        "revoke": {"mode": mode, "command": command, "lock": lock, "ban": ban, "cap": cap, "timeout": rto,
                    "agent_flag": flags[0], "bo_flag": flags[1]},
         "playbook": raw.get("playbook", "docs/night-watch/playbook.md"),
         "hours": (parse_hm(m[1]), parse_hm(m[2])), "lang": lang, "tz": tz,
@@ -646,7 +657,7 @@ def launch(cfg, prompt):
     argv = [claude, "-p", prompt, "--agent", "oncall", "--output-format", "json",
             "--json-schema", (HERE / "verdict.schema.json").read_text(encoding="utf-8"),
             "--disallowedTools", *DISALLOW, f"Edit(/{NWDIR}/**)", f"Write(/{NWDIR}/**)"]
-    for cmd in (cfg["revoke"]["command"], cfg["revoke"]["lock"]):
+    for cmd in (cfg["revoke"]["command"], cfg["revoke"]["lock"], cfg["revoke"]["ban"]):
         if cmd:
             argv.append(f"Bash(*{Path(cmd[0]).name}*)")
     secs = float(os.environ.get("NIGHT_WATCH_TIMEOUT_SEC") or cfg["timeout"] * 60)
@@ -874,19 +885,29 @@ def _revoke_run(rc, argv):
 def revoke_step(poster, v, st, slot):
     """Auto-revoke for the Verdict's marked fixed rules: {"lines": [...]} for the post, or None.
     Targets are only the evidence identities (UUID ids); the command runs here, never in the agent.
-    A rule also marked `yes` in `auto_lock` runs `lock_command <id>` instead, when that is configured."""
+    A rule also marked `yes` in `auto_lock` runs `lock_command <id>` instead, when that is configured.
+    A rule marked `yes` in `auto_ban` runs `ban_command <player.id>` for its player evidence."""
     rc, t, cfg = poster.cfg["revoke"], poster.t, poster.cfg
     if rc["mode"] == "off" or v["state"] not in RANK:
         return None
     marked = marked_rules(ROOT / cfg["playbook"])
     locking = marked_rules(ROOT / cfg["playbook"], "auto_lock") if rc["lock"] else set()
-    todo, lines, acting = {}, [], False
+    banning = marked_rules(ROOT / cfg["playbook"], "auto_ban") if rc["ban"] else set()
+    todo, bans, lines, acting = {}, {}, [], False
 
     def add(line):
         if line not in lines:
             lines.append(line)
 
     for f in v["findings"]:
+        if f["rule"] == "fixed" and _rule_key(f) in banning:
+            for e in f["evidence"]:
+                if e.get("kind") != "identity" or e.get("role") != "player":
+                    continue
+                if UUID_RX.fullmatch(e["id"]):
+                    bans.setdefault(e["id"], str(f.get("rule_id") or f["rule"]))
+                else:
+                    add(t["bn_nouuid"].format(id=_code(e["id"]), who=poster.mentions).strip())
         staff = [e for e in f["evidence"] if _is_staff(e) and UUID_RX.fullmatch(e["id"])]
         rule = str(f.get("rule_id") or f["rule"])
         lock = _rule_key(f) in locking
@@ -898,9 +919,9 @@ def revoke_step(poster, v, st, slot):
         elif f["severity"] == "ALERT" and f["realm"] == "auth":
             for e in staff:
                 add(t["rv_hint"].format(role=e["role"], id=e["id"], rule=_code(rule)))
-    if len(todo) > rc["cap"]:
-        add(t["rv_over"].format(n=len(todo), cap=rc["cap"], who=poster.mentions).strip())
-        todo, acting = {}, True
+    if len(todo) + len(bans) > rc["cap"]:
+        add(t["rv_over"].format(n=len(todo) + len(bans), cap=rc["cap"], who=poster.mentions).strip())
+        todo, bans, acting = {}, {}, True
     for (role, ident), (bo, rule, lock) in todo.items():
         ok = False
         if not lock and role == "admin" and not bo:
@@ -934,6 +955,27 @@ def revoke_step(poster, v, st, slot):
         acting = acting or not (lock and ok)
         if not lock and role == "agent" and not bo:
             add(t["rv_nobo_agent"].format(id=ident))
+    banned = False
+    for ident, rule in bans.items():
+        base = [str(ROOT / c) if i == 0 and "/" in c else c for i, c in enumerate(rc["ban"])]
+        if rc["mode"] == "report":
+            add(t["bn_would"].format(id=ident))
+            continue
+        ok, why, _ = _revoke_run(rc, [*base, ident])
+        with open(NWDIR / "revokes.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"at": slot.isoformat(), "role": "player", "id": ident, "rule_id": rule,
+                                 "action": "ban", "ok": ok, "reason": why}) + "\n")
+        if ok:
+            rec = st["revokes"].setdefault(ident, {"count": 0})
+            rec["count"] += 1
+            rec["last"] = slot.isoformat()
+            add(t["bn_ok"].format(id=ident, k=rec["count"]))
+            banned = True
+        else:
+            add(t["bn_fail"].format(id=ident, why=why, cmd=_code(shlex.join([*rc["ban"], ident])),
+                                    who=poster.mentions).strip())
+    if banned:
+        add(t["bn_session"])
     if acting:
         add(t["rv_lock"])
     return {"lines": lines} if lines else None
@@ -1089,7 +1131,7 @@ def preflight(cfg):
             and not os.access(claude, os.X_OK):
         missing.append("claude is not on PATH")
     rv = cfg["revoke"]
-    for key, cmd in (("revoke_command", rv["command"]), ("lock_command", rv["lock"])):
+    for key, cmd in (("revoke_command", rv["command"]), ("lock_command", rv["lock"]), ("ban_command", rv["ban"])):
         if rv["mode"] == "apply" and cmd and not (os.access(ROOT / cmd[0], os.X_OK) or shutil.which(cmd[0])):
             missing.append(f"{key} is not executable: {cmd[0]}")
     return missing
