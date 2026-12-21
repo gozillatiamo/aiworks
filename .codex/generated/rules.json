@@ -243,7 +243,7 @@
       "scopes": [
         "venus-design-system/src/**/*.{ts,tsx}"
       ],
-      "sha256": "2aafce5f3f7a404d082eb0e41fd5574d3beb56ac67f2cb0d54e8b225b05d96f7",
+      "sha256": "f2c5d1fc82ec9d9cba72029fd4276eb284ece597adb1ab4b96f7131634a801e1",
       "source": "venus-design-system/.claude/rules/architecture.md"
     },
     {
@@ -273,7 +273,7 @@
       "scopes": [
         "venus-design-system/**/*.stories.tsx"
       ],
-      "sha256": "b56ec7abf7a2094149027276710c5fb301a73b955a2526243c18db4078a1dc4d",
+      "sha256": "53573dd7fa49a632f89b0231f1d64667e98d28d340b072150db31a92f90d49ba",
       "source": "venus-design-system/.claude/rules/storybook.md"
     },
     {
@@ -825,7 +825,7 @@
     },
     {
       "scopes": [],
-      "sha256": "c82681e42cae00b400cbc9ebf9732bdf091231b65a6f59fd49d3e1b6196e5b0d",
+      "sha256": "23851a64f4159440069d668236caadb31ac65631c970d538e5282d7fb6984bed",
       "source": "campaign-sub/.claude/rules/config.md"
     },
     {
@@ -1007,14 +1007,14 @@
       "scopes": [
         "dev-script/get-amb-bet-detail/**"
       ],
-      "sha256": "613b977b57ae759bf167fa89884da0a8c3e2133deb7fb63c6bf3c50bccde3d2c",
+      "sha256": "9c88d0533f04b5199cf525bfe5b1307a49aa3813efb97800110279763b409c49",
       "source": "dev-script/.claude/rules/get-amb-bet-detail.md"
     },
     {
       "scopes": [
         "dev-script/pg-tshoot/**"
       ],
-      "sha256": "288108c3baad7eb9799ff9a975deb9ed0b3cecc8f3ac6c71ea486ae94ed952ec",
+      "sha256": "ad39044a575aa399d3bbe2d3478081c15e3dcb269ce419cc3d87c6bf56c71aad",
       "source": "dev-script/.claude/rules/pg-tshoot.md"
     },
     {
@@ -1022,7 +1022,7 @@
         "dev-script/retry-amb-callback/**",
         "dev-script/get-amb-raw-request/**"
       ],
-      "sha256": "8f03e4d3349d9e7d47ff3c8a08848d38995101d489f722eedf4adf8b5c6696bd",
+      "sha256": "9bfdbdf72c0ca8123c14ad9e541f7d1063eb0aab95ff59c89c5a295ed1fae64f",
       "source": "dev-script/.claude/rules/retry-amb-callback.md"
     },
     {
