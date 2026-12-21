@@ -85,6 +85,9 @@ When a realm cannot be read, return `BLIND` and name what to re-authenticate:
 - No end-customer personal data in the output: no email, phone, wallet, bank account, national id or name.
   Use identifiers (`*_code`, UUIDs, trace ids) and counts. Internal staff are the exception: for an admin or
   agent actor, identity evidence carries the full id, username, display name and e-mail.
-- A client or admin IP address (IPv4 or IPv6) is personal data when it is an attacker's or customer's: name it by
-  evidence id and say "foreign IP" or "new IP". The categories allowed in full are set by `night_watch.allow_pii`
-  (default: IP addresses; set `[]` to mask them).
+- A client or admin IP address (IPv4 or IPv6) is NOT masked: always write it in full, every time it matters to a
+  finding (the attacker's, the customer's, the shared signup IP). Never "foreign IP" or "new IP" without the address.
+  The categories allowed in full are set by `night_watch.allow_pii` (default: IP addresses; set `[]` to mask them).
+- Name every site and promotion in full. A site is `<site name>` / `<site code>` (never a bare site id). A promotion is
+  `<promotion name>` / `<promotion code>` plus its type (free-credit, cashback, WOF, ...). Read them from the site and
+  promotion tables; if one cannot be read, say so, never leave a bare uuid or prefix.
