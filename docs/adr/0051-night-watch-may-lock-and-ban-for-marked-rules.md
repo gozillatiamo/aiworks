@@ -29,7 +29,7 @@ never fails the Tick, and every attempt is appended to `revokes.jsonl`.
   banned and a person is mentioned. Without `ban_command` the mark is ignored.
 - **Roles never cross.** Staff evidence is never banned; player evidence is never locked or revoked.
 - **Marks stay narrow.** Only `attacker-session-reuse` (lock) and `attacker-ip-login` (lock and ban)
-  are marked, plus `deposit-provider-cycling` (ban only, confidence-gated: 80+ needs a synthetic-signup or attacker-IP link). The money rules (`withdraw-dest-mismatch`, `slip-reused`, `orphan-approve`) are not,
+  are marked, plus `free-credit-farm` (ban only, zero-deposit players on a 5+ account one-IP farm, confidence-gated) and `deposit-provider-cycling` (ban only, confidence-gated: 80+ needs a synthetic-signup or attacker-IP link). The money rules (`withdraw-dest-mismatch`, `slip-reused`, `orphan-approve`) are not,
   because a customer can trigger them.
 - **Bans share the revoke cap** and the command timeout, so a runaway rule cannot ban without limit.
 - **Nothing unlocks or unbans.** Neither command can undo itself; a person does that by hand.

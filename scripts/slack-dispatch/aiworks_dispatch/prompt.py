@@ -160,6 +160,10 @@ def build_prompt(
             *task_lines,
             "Branch, commit, and open a PR/MR for human review. NEVER merge to a protected",
             "branch and never push secrets.",
+            # The org repo's forge default is main; open-pr.sh falls back to it without --base.
+            "The PR/MR MUST target `develop`, never `main`: pass `--base develop` to",
+            "scripts/vcs/open-pr.sh. If one already exists on main, retarget it with",
+            "scripts/vcs/retarget-pr.sh.",
             "",
             "WHEN YOU FINISH — or if you get stuck and must stop — you MUST, in order:",
             "  1. Append a dated entry to .aiworks/thread-log.md (create it if absent) with a",
