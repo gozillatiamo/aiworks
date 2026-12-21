@@ -37,6 +37,11 @@ Rules
   plus `username`, `name` and `email`, read from the admin or agent table. Never a prefix of an id.
   Any other role never carries those three fields.
   Allowed in full in any field: {{ALLOWED_PII}}. Write them as read; this is evidence, not personal data.
+- Always display IP addresses in full (IPv4 and IPv6), in `title`, `conclusion` and evidence; never mask or paraphrase
+  one as "same IP" or "foreign IP". When many accounts share an IP, name the IP.
+- Every mention of a site is its site name and site code, never a bare id or uuid prefix. Every mention of a promotion
+  is its promotion name and promotion code plus its type (free-credit, cashback, WOF, or whatever the table says).
+  Read these from the `site` and promotion tables; if you cannot read one, say "site name/code not read" explicitly.
 - States: `OK` nothing outside the Playbook and baselines; `SUSPICIOUS` needs a person to look;
   `ALERT` likely harm or a fixed-rule breach; `BLIND` could not read production.
   The state must equal the highest finding severity. `OK` has no findings.
