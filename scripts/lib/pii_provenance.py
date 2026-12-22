@@ -102,6 +102,16 @@ VALUE_TAIL_RE = {
     "auth_token": re.compile(r"[A-Za-z0-9._~+/=-]{8,}$"),
 }
 
+# A label-gated credential match whose "value" is only plain words joined by separators is a
+# NAME that happened to follow the label (`secretKey: agent-webservice`, `password
+# authentication failed`), not a secret. Vaulting one masks that name in every later post.
+_WORDY_RE = re.compile(r"(?:[A-Z]?[a-z]+|[A-Z]+)(?:[-_./](?:[A-Z]?[a-z]+|[A-Z]+))*$")
+
+
+def _wordy(category: str, value: str) -> bool:
+    return category == "auth_token" and bool(_WORDY_RE.match(value))
+
+
 # Never vault these even from a PII-named column: they are inner-system identity (explicitly
 # ALLOWED to travel) or filler that would mask innocent prose if matched as a token.
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
@@ -164,6 +174,8 @@ def iter_pii_spans(text: str) -> list[tuple[int, int, str, str]]:
                 if not tm:
                     continue
                 start, end, val = start + tm.start(), start + tm.end(), tm.group(0)
+            if _wordy(cat, val):
+                continue
             spans.append((start, end, cat, val))
     spans.sort(key=lambda s: (s[0], -(s[1] - s[0])))
     kept: list[tuple[int, int, str, str]] = []
@@ -428,7 +440,8 @@ def mask_text(text: str) -> tuple[str, dict[str, int]]:
             if not token or token.lower() in _STOP_TOKENS or token.lower() in spare_tokens:
                 continue
             cat = vault_hit(token)
-            if cat:
+            # also drops a name an older build already vaulted as a credential
+            if cat and not _wordy(cat, token):
                 off = m.group(0).find(token)
                 replacements.append((m.start() + off, m.start() + off + len(token), f"<prod-pii:{cat}>"))
                 hits[cat] = hits.get(cat, 0) + 1
@@ -594,6 +607,13 @@ def _selftest() -> int:
         masked, _ = mask_text("agent_tokens holds access_token 9f8e7d6c5b4a3210 for the site")
         check("labeled access_token masked, label kept",
               "access_token <prod-pii:auth_token>" in masked)
+        # A name after a credential label is not a credential — not vaulted, and a digest an
+        # older build stored for it no longer masks the name.
+        check("name after a credential label not vaulted",
+              record_text("secretKey: agent-webservice, password authentication failed") == 0)
+        _store([("auth_token", "agent-webservice")])
+        link = "see https://gitlab.com/ofb/agent-webservice/-/merge_requests/1"
+        check("already-vaulted name not masked", mask_text(link) == (link, {}))
         # The false-positive class the credential detectors are shaped to avoid: a commit SHA and
         # a bare hash are not credentials, and redacting them would maul ordinary PR prose.
         os.environ["PII_GATE"] = "on"
