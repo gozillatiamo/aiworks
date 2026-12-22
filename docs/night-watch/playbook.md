@@ -222,8 +222,9 @@ Name the path and the admin in the finding. `manual-transfer` is the common bank
 - No call to a deployed endpoint.
 - No write of any kind: no row, key, ticket, comment, post or merge request. The script, not the agent, may run an Auto-revoke, Auto-lock or Auto-ban for a marked rule (ADR 0050, 0051).
 - No player or end-customer personal data in the output: no email, phone, bank account number, holder name
-  or raw log body. Never write a client or admin IP address (IPv4 or IPv6), including an attacker's: name it
-  by the evidence id (trace id, `bo_auth_log` row id) and say "foreign IP" or "new IP"; a person reads the
-  address in that evidence. Use player codes, trace ids, account last 4 and counts.
+  or raw log body. Use player codes, trace ids, account last 4 and counts.
+- A client or admin IP address (IPv4 or IPv6) is NOT masked: always write it in full, every time it matters to a
+  finding (the attacker's, the customer's, the shared signup IP). Never "foreign IP" or "new IP" without the address.
+  The categories allowed in full are set by `night_watch.allow_pii` (default: IP addresses; set `[]` to mask them).
 - Internal staff are the exception: name an admin or agent actor by full id, username, display name and
   e-mail (identity evidence with `role` admin or agent).
