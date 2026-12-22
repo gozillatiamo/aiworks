@@ -128,7 +128,11 @@ The script, never the agent, can revoke backoffice sessions for the identities i
   and is mentioned). Staff evidence is never banned and player evidence is never revoked or locked. Same mode, cap
   (bans count against `revoke_cap`), timeout, repeat-per-Tick and `revokes.jsonl` (`action`: `ban`); the post says
   "Auto-ban ran" and that a ban stops new logins only. No `ban_command`: the mark is ignored. Nothing here unbans.
-- Confidence: a Verdict finding may carry `confidence` (0-100). At 80 or more the marked lock and ban run; at 50 to 79
+- Auto-ban-ip: a rule with `yes` in a column headed `auto_ban_ip` runs `ban_ip_command <address>` for each evidence
+  item of `kind` `identity`, `role` `ip`, whose `id` is an address or an IPv6 `/64` (anything else is not banned and
+  is mentioned). Same mode, cap, timeout, confidence bar and `revokes.jsonl` (`action`: `ban_ip`). The command
+  decides which addresses it accepts. No `ban_ip_command`: the mark is ignored. Nothing here unbans.
+- Confidence: a Verdict finding may carry `confidence` (0-100). At 80 or more the marked lock and bans run; at 50 to 79
   only the session revoke runs (the post says "Not locked or banned"); under 50 nothing runs ("Nothing done"). A
   finding without `confidence` only revokes. The bars are `LOCK_BAR` and `REVOKE_BAR` in `night_watch.py`.
 - Every attempt is appended to `revokes.jsonl`; retention keeps it.

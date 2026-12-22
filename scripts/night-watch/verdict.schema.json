@@ -28,7 +28,7 @@
                 "label": {"type": "string", "maxLength": 80},
                 "target": {"type": "string"},
                 "table": {"type": "string"},
-                "role": {"enum": ["admin", "agent", "player", "service", "unknown"]},
+                "role": {"enum": ["admin", "agent", "player", "service", "ip", "unknown"]},
                 "bo_user_id": {"type": "string"},
                 "username": {"type": "string"},
                 "name": {"type": "string"},

@@ -31,6 +31,7 @@ night_watch:
   revoke_command: ["dev-script/session-tshoot/revoke_bo_sessions.sh", "--apply"]
   lock_command: ["dev-script/session-tshoot/lockout_bo_users.sh", "--apply"]
   ban_command: ["dev-script/session-tshoot/ban_players.sh", "--apply"]
+  ban_ip_command: ["dev-script/session-tshoot/ban_ips.sh", "--apply"]
   revoke_cap: 20
 
 observability:

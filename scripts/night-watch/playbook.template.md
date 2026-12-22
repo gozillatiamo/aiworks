@@ -33,9 +33,9 @@ to chase a hunch; follow a lead only as in section 7.
 
 A fixed rule has a hard condition. A breach mentions people from Tick 1.
 
-| rule_id | realm | condition | severity | auto_revoke | auto_lock | auto_ban |
-|---|---|---|---|---|---|---|
-| `<fixed-1>` | `<realm>` | `<condition, e.g. a new administrator appeared in the window>` | `ALERT` | no | no | no |
+| rule_id | realm | condition | severity | auto_revoke | auto_lock | auto_ban | auto_ban_ip |
+|---|---|---|---|---|---|---|---|
+| `<fixed-1>` | `<realm>` | `<condition, e.g. a new administrator appeared in the window>` | `ALERT` | no | no | no | no |
 
 `auto_revoke` = `yes` makes the Night Watch script (never the agent) revoke the sessions of the staff identities in a
 breach's evidence, when `night_watch.auto_revoke` is `apply`. Any other value, or no such column, means no revoke.
@@ -47,6 +47,10 @@ rules whose evidence is an account an attacker used: the lock is not undone by t
 `auto_ban` = `yes` makes the script ban the players in a breach's evidence (`kind` `identity`, `role` `player`, `id` =
 `player.id`), when `night_watch.ban_command` is set. A ban stops new logins only and the script never unbans. Mark only
 rules whose player evidence is an attacker, never a customer who merely triggered the rule.
+
+`auto_ban_ip` = `yes` makes the script ban the addresses in a breach's evidence (`kind` `identity`, `role` `ip`, `id` =
+a full address or an IPv6 `/64`), when `night_watch.ban_ip_command` is set. Real customers can share an address and the
+script never unbans, so the rule's condition must say when an address is eligible.
 
 ## 5. Count rules
 

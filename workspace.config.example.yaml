@@ -658,6 +658,7 @@ night_watch:
   revoke_command: []               # JSON list, e.g. ["path/to/revoke.sh", "--apply"]; required unless auto_revoke is off
   lock_command: []                 # JSON list, e.g. ["path/to/lockout.sh", "--apply"]; gets the account id as its last argument for a Playbook rule marked `yes` in `auto_lock`; empty = no Auto-lock
   ban_command: ["dev-script/session-tshoot/ban_players.sh", "--apply"]
+  ban_ip_command: []               # JSON list, e.g. ["path/to/ban_ips.sh", "--apply"]; gets the address or IPv6 /64 as its last argument for a Playbook rule marked `yes` in `auto_ban_ip`; empty = no Auto-ban-ip
   revoke_agent_flag: "--agent"     # flag that carries an agent id
   revoke_bo_user_flag: "--bo-user" # flag that carries a bo_user_id
   revoke_cap: 20                   # more matching accounts than this in one Tick: revoke none, mention people (1..500)

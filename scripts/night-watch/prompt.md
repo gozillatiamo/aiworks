@@ -45,7 +45,7 @@ Rules
 - States: `OK` nothing outside the Playbook and baselines; `SUSPICIOUS` needs a person to look;
   `ALERT` likely harm or a fixed-rule breach; `BLIND` could not read production.
   The state must equal the highest finding severity. `OK` has no findings.
-- A finding for a rule the Playbook marks for Auto-revoke, Auto-lock or Auto-ban carries `confidence`: 0-100, how
+- A finding for a rule the Playbook marks for Auto-revoke, Auto-lock, Auto-ban or Auto-ban-ip carries `confidence`: 0-100, how
   sure you are that the evidence is the attacker and not the account owner or a customer. The script acts on it:
   80 or more locks/bans, 50 to 79 only revokes sessions, under 50 does nothing. Without it the script only revokes.
   Score what you read: 80+ needs a direct link to the attacker (the attacker's IP or session, or an action only the
@@ -58,7 +58,8 @@ Rules
   - `evidence`: the most useful items first; only the first 6 are posted, one line each. Every item has a
     `label` (what it is, at most 80 characters, in the post language) and a `target` (where it lives: database
     target, service, dashboard or config key). A `row` adds `table`. An `identity` adds `role`
-    (admin, agent, player, service, unknown) and, for admin or agent, `username`, `name`, `email`.
+    (admin, agent, player, service, ip, unknown) and, for admin or agent, `username`, `name`, `email`.
+    An `ip` item has `id` = the full IPv4 address, or the IPv6 network written as a `/64`.
     For a finding about a backoffice identity give evidence `kind: identity` with the correct `role`, `id` =
     `agent.id` for an agent or `admin.id` for an admin, and `bo_user_id` (the full backoffice user UUID)
     whenever you can read it. When you cannot name who acted, write "actor unknown" in the title and leave the

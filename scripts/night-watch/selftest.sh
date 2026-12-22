@@ -957,6 +957,49 @@ ST=SUSPICIOUS CONF=79 rvt "$(CONF=79 idf ban-rule SUSPICIOUS player $P1)" >/dev/
 ck "C6 confidence 79 does not ban" "" "$(rvargv)"
 CONF=80 rvt "$(CONF=80 idf ban-rule ALERT player $P1)" >/dev/null
 ck "C7 confidence 80 bans" "--apply $P1" "$(rvargv)"
+
+# --- Auto-ban-ip -------------------------------------------------------------------------------------
+cp "$T/scripts/revoke" "$T/scripts/ban-ip"
+BI='ban_ip_command: ["scripts/ban-ip", "--apply"]'
+V4=8.8.8.8; V6=2606:4700:4700:1::/64
+{ echo '| rule_id | realm | condition | severity | auto_revoke | auto_lock | auto_ban | auto_ban_ip |'; echo '|---|---|---|---|---|---|---|---|'
+  echo '| `ip-rule` | auth | c | `ALERT` |  |  |  | yes |'; echo '| `ban-rule` | auth | c | `ALERT` |  |  | yes |  |'
+} > "$T/docs/night-watch/playbook.md"
+ipf() { CONF="${3-80}" idf "$1" ALERT "${4:-ip}" "$2"; } # rule id [confidence] [role]
+rvcfg apply "$BI"; rvt "$(ipf ip-rule $V4)" >/dev/null
+ck "I1 marked rule at confidence 80 bans the address" "--apply $V4" "$(rvargv)"
+has "I1 post says banned" "Auto-ban-ip ran: \`$V4\`" "$(sends)"
+has "I1 post states the limits" "with no expiry" "$(sends)"
+has "I1 attempt logged as an ip ban" '"action": "ban_ip"' "$(cat "$NWD/revokes.jsonl")"
+has "I1 ban-ip command is in the agent's disallowed tools" "Bash(*ban-ip*)" "$(cat "$FX/claude.argv")"
+rvt "$(ipf ip-rule $V6)" >/dev/null
+ck "I2 IPv6 /64 is passed unchanged" "--apply $V6" "$(rvargv)"
+rvt "$(ipf ip-rule $V4 79)" >/dev/null
+ck "I3 confidence 79: nothing runs" "" "$(rvargv)"
+rvt "$(ipf ip-rule $V4 "")" >/dev/null
+ck "I4 no confidence: nothing runs" "" "$(rvargv)"
+rvt "$(ipf other-rule $V4)" >/dev/null
+ck "I5 unmarked rule: nothing runs" "" "$(rvargv)"
+rvt "$(ipf ban-rule $V4)" >/dev/null
+ck "I6 rule marked only auto_ban: nothing runs" "" "$(rvargv)"
+rvt "$(ipf ip-rule $P1 80 player)" >/dev/null
+ck "I7 rule marked only auto_ban_ip with player evidence: nothing runs" "" "$(rvargv)"
+rvt "$(ipf ip-rule not-an-ip)" >/dev/null
+ck "I8 id that is not an address: nothing runs" "" "$(rvargv)"
+has "I8 post says not banned" "Not banned: evidence is not an IP address" "$(sends)"
+has "I8 post mentions people" "<@U1>" "$(sends)"
+FAKE_REVOKE_EXIT=1 rvt "$(ipf ip-rule $V4)" >/dev/null
+has "I9 failed ip ban says so" "Auto-ban-ip did NOT run for \`$V4\`" "$(sends)"
+has "I9 failed ip ban gives the command" "scripts/ban-ip --apply $V4" "$(sends)"
+rvcfg report "$BI"; rvt "$(ipf ip-rule $V4)" >/dev/null
+ck "I10 report: nothing runs" "" "$(rvargv)"
+has "I10 report: post says what would be banned" "would ban the IP: \`$V4\`" "$(sends)"
+rvcfg apply; rvt "$(ipf ip-rule $V4)" >/dev/null
+ck "I11 no ban_ip_command: nothing runs" "" "$(rvargv)"
+rvcfg apply "$BI"$'\n''  '"$BN"$'\n''  revoke_cap: 1'
+rvt "$(ipf ip-rule $V4)" "$(ipf ban-rule $P1 80 player)" >/dev/null
+ck "I12 one player and one ip over cap 1: nothing runs" "" "$(rvargv)"
+has "I12 post says over the cap" "over the cap of 1" "$(sends)"
 unset CONF
 cfg; echo "playbook" > "$T/docs/night-watch/playbook.md"
 

@@ -356,7 +356,7 @@ top-priority directives the agents auto-route and resolve. → `docs/agents/huma
 ## Night Watch
 
 **Night Watch**:
-An unattended, scheduled watch over production that reports anomalies, bugs, fraud and attacks to a chat channel. It reads only, with one exception: an Auto-revoke, Auto-lock or Auto-ban for a rule a person marked.
+An unattended, scheduled watch over production that reports anomalies, bugs, fraud and attacks to a chat channel. It reads only, with one exception: an Auto-revoke, Auto-lock, Auto-ban or Auto-ban-ip for a rule a person marked.
 _Avoid_: watchdog, cron job, sweep
 
 **Auto-revoke**:
@@ -370,6 +370,10 @@ _Avoid_: lockout, auto-disable
 **Auto-ban**:
 Night Watch banning a player in the evidence of a Playbook rule marked `auto_ban`, in the same Tick. It stops new logins only: live player sessions stay valid, and nothing unbans but a person.
 _Avoid_: auto-block, auto-suspend
+
+**Auto-ban-ip**:
+Night Watch putting an address (IPv4, or an IPv6 `/64`) from the evidence of a Playbook rule marked `auto_ban_ip` on the blocklist, in the same Tick. It applies to every site, has no expiry, and nothing unbans but a person.
+_Avoid_: firewall rule, IP block
 
 **Tick**:
 One scheduled Night Watch run over one slot, ending in a Verdict or a failure.
