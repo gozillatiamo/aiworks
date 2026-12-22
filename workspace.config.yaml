@@ -26,7 +26,7 @@ night_watch:
   playbook: "docs/night-watch/playbook.md"
   mention: ["U081LPQ4REH"]
   tick_timeout_minutes: 20
-  allow_pii: ["ip_address"]
+  allow_pii: ["ip_address", "email"]
   auto_revoke: apply
   revoke_command: ["dev-script/session-tshoot/revoke_bo_sessions.sh", "--apply"]
   lock_command: ["dev-script/session-tshoot/lockout_bo_users.sh", "--apply"]
