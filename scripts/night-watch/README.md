@@ -125,7 +125,8 @@ The script, never the agent, can revoke backoffice sessions for the identities i
   `lock_command`: the mark is ignored and the rule's `auto_revoke` mark decides. Nothing here unlocks an account.
 - Auto-ban: a rule with `yes` in a Playbook column headed `auto_ban` runs `ban_command <id>` (JSON list) for each
   evidence item of `kind` `identity`, `role` `player`, whose `id` is a `player.id` UUID (a non-UUID id is not banned
-  and is mentioned). Staff evidence is never banned and player evidence is never revoked or locked. Same mode, cap
+  and is mentioned). Every post line names the player by the item's `code` (`player.code`), never the id; the command
+  still gets the id. Staff evidence is never banned and player evidence is never revoked or locked. Same mode, cap
   (bans count against `revoke_cap`), timeout, repeat-per-Tick and `revokes.jsonl` (`action`: `ban`); the post says
   "Auto-ban ran" and that a ban stops new logins only. No `ban_command`: the mark is ignored. Nothing here unbans.
 - Auto-ban-ip: a rule with `yes` in a column headed `auto_ban_ip` runs `ban_ip_command <address>` for each evidence

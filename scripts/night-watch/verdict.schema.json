@@ -30,6 +30,7 @@
                 "table": {"type": "string"},
                 "role": {"enum": ["admin", "agent", "player", "service", "ip", "unknown"]},
                 "bo_user_id": {"type": "string"},
+                "code": {"type": "string"},
                 "username": {"type": "string"},
                 "name": {"type": "string"},
                 "email": {"type": "string"}

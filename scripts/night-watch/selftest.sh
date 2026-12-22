@@ -928,6 +928,16 @@ ck "V35 unmarked rule with a player: nothing runs" "" "$(rvargv)"
 FAKE_REVOKE_EXIT=1 rvt "$(idf ban-rule ALERT player $P1)" >/dev/null
 has "V36 failed ban says so with the command" "Auto-ban did NOT run for player \`$P1\`" "$(sends)"
 has "V36 failed ban gives the command" "scripts/ban --apply $P1" "$(sends)"
+PC='{"rule":"fixed","rule_id":"ban-rule","severity":"ALERT","realm":"auth","title":"t","confidence":90,"evidence":[{"kind":"identity","role":"player","id":"'$P1'","code":"OHA0042","label":"l"}]}'
+rvt "$PC" >/dev/null
+ck "V36b player with a code: the command still gets the id" "--apply $P1" "$(rvargv)"
+has "V36b post names the player by code" "Auto-ban ran: player \`OHA0042\`" "$(sends)"
+has "V36b evidence line shows the code" '• player — l: `OHA0042`' "$(sends)"
+hasnt "V36b post never shows the player id" "$P1" "$(sends)"
+FAKE_REVOKE_EXIT=1 rvt "$PC" >/dev/null
+has "V36c failed ban names the player by code" "Auto-ban did NOT run for player \`OHA0042\`" "$(sends)"
+has "V36c failed ban gives the command by code" "scripts/ban --apply OHA0042" "$(sends)"
+hasnt "V36c failed ban never shows the player id" "$P1" "$(sends)"
 rvcfg report "$BN"; rvt "$(idf ban-rule ALERT player $P1)" >/dev/null
 ck "V37 report: nothing runs" "" "$(rvargv)"
 has "V37 report: post says what would be banned" "would ban the player: \`$P1\`" "$(sends)"

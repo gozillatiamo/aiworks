@@ -439,6 +439,11 @@ def _is_staff(e):
     return e.get("kind") == "identity" and e.get("role") in STAFF_ROLES
 
 
+def _shown(e):
+    """What a post calls this evidence: a player by player.code, anything else by its id."""
+    return e.get("code") or e["id"]
+
+
 def _is_ip(s):
     """An address or a CIDR; ban_ip_command decides which widths and ranges it accepts."""
     try:
@@ -450,7 +455,7 @@ def _is_ip(s):
 
 def _clean_evidence(e):
     """Type-check the descriptive fields in place; False when one is malformed."""
-    for k in ("label", "target", "table", "role") + STAFF_FIELDS:
+    for k in ("label", "target", "table", "role", "code") + STAFF_FIELDS:
         if k in e and not isinstance(e[k], str):
             return False
     if "role" in e and e["role"] not in EVIDENCE_ROLES:
@@ -459,6 +464,8 @@ def _clean_evidence(e):
         e["label"] = e["label"][:MAX_LABEL]
     if not (_is_staff(e) and isinstance(e.get("bo_user_id"), str) and UUID_RX.fullmatch(e["bo_user_id"])):
         e.pop("bo_user_id", None)
+    if not (e.get("kind") == "identity" and e.get("role") == "player" and e.get("code", "").strip()):
+        e.pop("code", None)
     if not _is_staff(e):
         for k in STAFF_FIELDS:
             e.pop(k, None)
@@ -478,7 +485,7 @@ def _posted_strings(v):
         yield str(f.get("rule_id") or "")
         for e in f["evidence"]:
             yield MACHINE_ID_RX.sub("", e["id"])
-            for k in ("target", "label", "table"):
+            for k in ("target", "label", "table", "code"):
                 yield e.get(k, "")
 
 
@@ -513,7 +520,7 @@ def _redact_credentials(v, pats):
         if "rule_id" in f:
             f["rule_id"] = red(f["rule_id"])
         for e in f["evidence"]:
-            for k in ("id", "target", "label", "table") + STAFF_FIELDS:
+            for k in ("id", "target", "label", "table", "code") + STAFF_FIELDS:
                 if k in e:
                     e[k] = red(e[k])
     return n
@@ -820,7 +827,7 @@ def _esc(s):
 
 def evidence_line(e, links):
     """One quoted line: what the item is, where it lives, and its id (a link for a trace when known)."""
-    kind, eid = e["kind"], e["id"]
+    kind, eid = e["kind"], _shown(e)
     staff = _is_staff(e)
     head = e["role"] if kind == "identity" and e.get("role") else kind
     if e.get("table"):
@@ -925,6 +932,7 @@ def revoke_step(poster, v, st, slot):
     banning = marked_rules(ROOT / cfg["playbook"], "auto_ban") if rc["ban"] else set()
     ip_banning = marked_rules(ROOT / cfg["playbook"], "auto_ban_ip") if rc["ban_ip"] else set()
     todo, bans, ips, lines, acting = {}, {}, {}, [], False
+    names = {}  # player.id -> player.code: a post names a player by code, the command still takes the id
 
     def add(line):
         if line not in lines:
@@ -940,8 +948,9 @@ def revoke_step(poster, v, st, slot):
                     continue
                 if UUID_RX.fullmatch(e["id"]):
                     bans.setdefault(e["id"], str(f.get("rule_id") or f["rule"]))
+                    names.setdefault(e["id"], _shown(e))
                 else:
-                    add(t["bn_nouuid"].format(id=_code(e["id"]), who=poster.mentions).strip())
+                    add(t["bn_nouuid"].format(id=_code(_shown(e)), who=poster.mentions).strip())
         if f["rule"] == "fixed" and _rule_key(f) in ip_banning and sure:
             for e in f["evidence"]:
                 if e.get("kind") != "identity" or e.get("role") != "ip":
@@ -1010,7 +1019,7 @@ def revoke_step(poster, v, st, slot):
         banned = False
         for ident, rule in items.items():
             if rc["mode"] == "report":
-                add(t[pre + "_would"].format(id=ident))
+                add(t[pre + "_would"].format(id=names.get(ident, ident)))
                 continue
             ok, why, _ = _revoke_run(rc, [*base, ident])
             with open(NWDIR / "revokes.jsonl", "a", encoding="utf-8") as fh:
@@ -1020,10 +1029,11 @@ def revoke_step(poster, v, st, slot):
                 rec = st["revokes"].setdefault(ident, {"count": 0})
                 rec["count"] += 1
                 rec["last"] = slot.isoformat()
-                add(t[pre + "_ok"].format(id=ident, k=rec["count"]))
+                add(t[pre + "_ok"].format(id=names.get(ident, ident), k=rec["count"]))
                 banned = True
             else:
-                add(t[pre + "_fail"].format(id=ident, why=why, cmd=_code(shlex.join([*command, ident])),
+                add(t[pre + "_fail"].format(id=names.get(ident, ident), why=why,
+                                            cmd=_code(shlex.join([*command, names.get(ident, ident)])),
                                             who=poster.mentions).strip())
         if banned:
             add(t[pre + "_session"])
@@ -1216,7 +1226,7 @@ def _print_verdict(v):
         print(f"{i}. {f.get('severity')} {f.get('realm')} {f.get('rule_id') or f.get('rule')}: {f.get('title')}")
         for e in f.get("evidence") or []:
             print(f"   {e.get('kind')} {e.get('id')}" + "".join(
-                f" {k}={e[k]}" for k in ("target", "label", "table", "role", *STAFF_FIELDS) if e.get(k)))
+                f" {k}={e[k]}" for k in ("target", "label", "table", "role", "code", *STAFF_FIELDS) if e.get(k)))
     for s in v.get("suppressed") or []:
         f = s.get("finding") or {}
         print(f"resolved earlier ({s.get('resolution')}): {f.get('severity')} {f.get('realm')} "

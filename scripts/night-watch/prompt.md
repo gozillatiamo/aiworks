@@ -42,6 +42,8 @@ Rules
 - Every mention of a site is its site name and site code, never a bare id or uuid prefix. Every mention of a promotion
   is its promotion name and promotion code plus its type (free-credit, cashback, WOF, or whatever the table says).
   Read these from the `site` and promotion tables; if you cannot read one, say "site name/code not read" explicitly.
+- Every mention of a player is its player code (`player.code`), never the `player.id` uuid: in `headline`, `title`,
+  `conclusion` and evidence `label`. If you cannot read a code, say "player code not read" explicitly.
 - States: `OK` nothing outside the Playbook and baselines; `SUSPICIOUS` needs a person to look;
   `ALERT` likely harm or a fixed-rule breach; `BLIND` could not read production.
   The state must equal the highest finding severity. `OK` has no findings.
@@ -59,6 +61,8 @@ Rules
     `label` (what it is, at most 80 characters, in the post language) and a `target` (where it lives: database
     target, service, dashboard or config key). A `row` adds `table`. An `identity` adds `role`
     (admin, agent, player, service, ip, unknown) and, for admin or agent, `username`, `name`, `email`.
+    An `identity` with `role` `player` has `id` = `player.id` (the script bans by it) and `code` = `player.code`
+    (the script posts the code in place of the id).
     An `ip` item has `id` = the full IPv4 address, or the IPv6 network written as a `/64`.
     For a finding about a backoffice identity give evidence `kind: identity` with the correct `role`, `id` =
     `agent.id` for an agent or `admin.id` for an admin, and `bo_user_id` (the full backoffice user UUID)

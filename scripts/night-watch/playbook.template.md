@@ -45,7 +45,7 @@ breach's evidence, when `night_watch.auto_revoke` is `apply`. Any other value, o
 rules whose evidence is an account an attacker used: the lock is not undone by the script.
 
 `auto_ban` = `yes` makes the script ban the players in a breach's evidence (`kind` `identity`, `role` `player`, `id` =
-`player.id`), when `night_watch.ban_command` is set. A ban stops new logins only and the script never unbans. Mark only
+`player.id`, `code` = `player.code`: posts name the player by code), when `night_watch.ban_command` is set. A ban stops new logins only and the script never unbans. Mark only
 rules whose player evidence is an attacker, never a customer who merely triggered the rule.
 
 `auto_ban_ip` = `yes` makes the script ban the addresses in a breach's evidence (`kind` `identity`, `role` `ip`, `id` =
